@@ -3,6 +3,14 @@ const fs = require("fs")
 const { execSync } = require("child_process")
 
 exports.default = async function (context) {
+  if (context.electronPlatformName === "linux") {
+    // Make every packaged file readable (and folders/executables traversable) by all users.
+    // Without this, a build made with a strict umask (e.g. 077) produces a .deb where /opt/MEDfl,
+    // the Python code and the Go server are readable by root only, and the app does not start.
+    console.log(`AfterPack: making ${context.appOutDir} readable by all users`)
+    execSync(`chmod -R u+rwX,go+rX,go-w "${context.appOutDir}"`, { stdio: "inherit" })
+    return
+  }
   if (process.platform !== "darwin") {
     console.log("Skipping afterPack: Not on macOS")
     return
@@ -19,7 +27,7 @@ exports.default = async function (context) {
     // Get current directory
     const currentPath = process.cwd()
     console.log("Current path:", currentPath)
-    const appPath = path.join(context.appOutDir, "MEDomics.app")
+    const appPath = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`)
     const mongodbModulePath = path.join(appPath, "Contents/Resources/app.asar.unpacked/node_modules/mongodb-client-encryption")
     const mongodbPath = path.join(mongodbModulePath, "prebuilds")
     const nativeBinaryPath = path.join(mongodbModulePath, "build/Release/mongocrypt.node")

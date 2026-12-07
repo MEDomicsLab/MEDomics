@@ -12,6 +12,7 @@ import { requestBackend } from "../../utilities/requests"
 import { ServerConnectionContext } from "../serverConnection/connectionContext"
 import { toast } from "react-toastify"
 import { FaRegQuestionCircle } from "react-icons/fa"
+import { MEDFL_STANDALONE } from "../../utilities/medflStandalone"
 
 
 /**
@@ -185,7 +186,8 @@ const HomePage = () => {
           ) : (
             <div className="workspace-set" style={{ display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
               <h5>Workspace is set to {workspace.workingDirectory.path}</h5>
-              {!sampleGenerated && (
+              {/* MEDfl standalone: the PyCaret sample dataset is not useful for MEDfl */}
+              {!sampleGenerated && !MEDFL_STANDALONE && (
                 <div>
                   <Button style={{ marginTop: "0.5rem" }} onClick={generateSampleData}>Import sample data</Button>
                   <FaRegQuestionCircle title="Creates a SampleData.csv file in your workspace filled with a default PyCaret dataset (currently 'Diabetes')" style={{fontSize: "30px", color: "#444", marginTop: "0.5rem", marginLeft: "0.5rem"}} />

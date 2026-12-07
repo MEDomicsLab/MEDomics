@@ -2,6 +2,7 @@ import { spawn } from "node-pty"
 import os from "os"
 import path from "path"
 import fs from "fs"
+import { getBundledPythonEnvironment } from "../utils/pythonEnv"
 
 // Delay (in ms) for terminal to be ready after cloning (for clear/pwd commands)
 // This can be overridden via options or environment variable for dynamic adjustment
@@ -566,25 +567,12 @@ class TerminalManager {
     return shells
   }
 
-  // Get the Python environment path from .medomics directory
+  // Get the Python environment path from the app's home folder (~/.medfl-app in MEDfl standalone, ~/.medomics otherwise)
   getPythonEnvironmentPath() {
-    const { app } = require("electron")
-    const path = require("path")
-    const fs = require("fs")
-
     try {
-      // Check for bundled Python in .medomics directory
-      const homePath = app.getPath("home")
-      const medomicsPath = path.join(homePath, ".medomics", "python")
-
-      let pythonExecutable
-      if (process.platform === "win32") {
-        pythonExecutable = path.join(medomicsPath, "python.exe")
-      } else {
-        pythonExecutable = path.join(medomicsPath, "bin", "python")
-      }
-
-      if (fs.existsSync(pythonExecutable)) {
+      // Bundled Python installed by the app (same lookup as the rest of the app)
+      const pythonExecutable = getBundledPythonEnvironment()
+      if (pythonExecutable) {
         return pythonExecutable
       }
 

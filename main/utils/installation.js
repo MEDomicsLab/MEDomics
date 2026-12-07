@@ -3,6 +3,7 @@ import { execCallbacksForChildWithNotifications } from "../utils/pythonEnv"
 import { mainWindow, getMongoDBPath } from "../background"
 import { getBundledPythonEnvironment } from "../utils/pythonEnv"
 import fs from "fs"
+import { getAppHomeDir } from "./medflStandalone"
 
 //**** LOG ****// This is used to send the console.log messages to the main window
 const originalConsoleLog = console.log
@@ -64,10 +65,9 @@ const util = require("util")
 const exec = util.promisify(require("child_process").exec)
 
 export const checkRequirements = async () => {
-  // Check if .medomics directory exists
-  let medomicsDirExists = fs.existsSync(path.join(app.getPath("home"), ".medomics"))
-  if (!medomicsDirExists) {
-    fs.mkdirSync(path.join(app.getPath("home"), ".medomics"))
+  // Create the app's home folder (~/.medfl-app in MEDfl standalone, ~/.medomics otherwise) if needed
+  if (!fs.existsSync(getAppHomeDir())) {
+    fs.mkdirSync(getAppHomeDir())
   }
   let mongoDBInstalled = getMongoDBPath()
   let pythonInstalled = getBundledPythonEnvironment()
@@ -152,9 +152,10 @@ export const installMongoDB = async () => {
       let downloadMongoDBPromise = exec(`curl -o ${downloadPath} ${downloadUrl}`)
       execCallbacksForChildWithNotifications(downloadMongoDBPromise.child, "Downloading MongoDB installer", mainWindow)
       await downloadMongoDBPromise
-      // Install MongoDB in the .medomics directory in the user's home directory
+      // Install MongoDB in the app's home folder (~/.medfl-app in MEDfl standalone, ~/.medomics otherwise)
       ubuntuVersion = ubuntuVersion.replace(".", "")
-      let command = `tar -xvzf ${downloadPath} -C ${process.env.HOME}/.medomics/ && mv ${process.env.HOME}/.medomics/mongodb-linux-${architecture}-ubuntu${ubuntuVersion}-${mongoDBVersion} ${process.env.HOME}/.medomics/mongodb`
+      const appHomeDir = getAppHomeDir()
+      let command = `tar -xvzf ${downloadPath} -C ${appHomeDir}/ && mv ${appHomeDir}/mongodb-linux-${architecture}-ubuntu${ubuntuVersion}-${mongoDBVersion} ${appHomeDir}/mongodb`
       let installMongoDBPromise = exec(command)
 
       // let installMongoDBPromise = exec(`tar -xvzf ${downloadPath} && mv mongodb-linux-${architecture}-ubuntu${ubuntuVersion}-7.0.15 ${process.env.HOME}/.medomics/mongodb`)

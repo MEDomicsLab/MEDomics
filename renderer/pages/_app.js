@@ -1,6 +1,7 @@
 import { HotkeysProvider } from "@blueprintjs/core"
 import { ipcRenderer } from "electron"
 import Head from "next/head"
+import { MEDFL_STANDALONE } from "../utilities/medflStandalone"
 import { ConfirmDialog } from "primereact/confirmdialog"
 import { ConfirmPopup } from "primereact/confirmpopup"
 import React, { useEffect, useRef, useState } from "react"
@@ -256,7 +257,7 @@ function App() {
     <>
       <Head>
         <meta name="viewport" content="initial-scale=1.0, width=device-width" />
-        <title>MEDomics</title>
+        <title>{MEDFL_STANDALONE ? "MEDfl" : "MEDomics"}</title>
         {/* <script src="http://localhost:8097"></script> */}
         {/* Uncomment if you want to use React Dev tools */}
       </Head>

@@ -4,6 +4,7 @@ import { WorkspaceContext } from "../../../workspace/workspaceContext"
 import { ipcRenderer } from "electron"
 import SidebarDirectoryTreeControlled from "../directoryTree/sidebarDirectoryTreeControlled"
 import SupersetPanel from "../../../mainPages/superset/supersetPanel"
+import { MEDFL_STANDALONE } from "../../../../utilities/medflStandalone"
 
 /**
  * @description - This component is the sidebar tools component that will be used in the sidebar component as the home page
@@ -43,7 +44,8 @@ const HomeSidebar = () => {
           <SidebarDirectoryTreeControlled />
         </Accordion>
 
-        {workspace.hasBeenSet == true && (<SupersetPanel />)}
+        {/* MEDfl standalone: Superset is hidden */}
+        {workspace.hasBeenSet == true && !MEDFL_STANDALONE && (<SupersetPanel />)}
       </Stack>
     </>
   )

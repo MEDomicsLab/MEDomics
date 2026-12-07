@@ -365,7 +365,8 @@ const NewServerLogsModal = ({ show, onHide, nodes, onSaveScean, setRunServer, co
     // 3. Clean log formatting
     // --------------------------------------------------------
     const cleanedBuffer = buffer
-      // Remove ANSI terminal color codes
+      // Remove ANSI terminal color codes (the escape character is intended)
+      // eslint-disable-next-line no-control-regex
       .replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, "")
       // Remove prefixes such as "[16:26:32] stderr:"
       .replace(/\[\d{2}:\d{2}:\d{2}\]\s+(stdout|stderr):\s*/g, "")

@@ -1,4 +1,5 @@
 import { app, dialog } from "electron"
+import { getAppHomeDir, getLegacyHomeDir, PYTHON_REQUIREMENTS_FILE } from "./medflStandalone"
 const fs = require("fs")
 var path = require("path")
 const util = require("util")
@@ -154,37 +155,37 @@ function getThePythonExecutablePath(condaPath, envName) {
   return pythonExecutablePath
 }
 
+/**
+ * Python folder used in development mode: the app's home folder (~/.medfl-app/python) if it exists,
+ * else the MEDomics one (~/.medomics/python) so existing development setups keep working,
+ * else the "python" folder of the repository.
+ * @returns {string} The path to the python folder
+ */
+function getDevPythonFolder() {
+  const candidates = [path.join(getAppHomeDir(), "python"), path.join(getLegacyHomeDir(), "python")]
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate
+  }
+  return path.join(process.cwd(), "python")
+}
+
 export function getBundledPythonEnvironment() {
   let pythonEnvironment = null
 
   let bundledPythonPath = null
 
   if (process.env.NODE_ENV === "production") {
-    // Get the user path followed by .medomics
-    let userPath = getHomePath()
-    let medomicsPath = path.join(userPath, ".medomics")
+    // The app's home folder (~/.medfl-app in MEDfl standalone, ~/.medomics otherwise)
+    let medomicsPath = getAppHomeDir()
 
-    // Check if the .medomics directory exists
-    if (fs.existsSync(medomicsPath)) {
-      // Check if the python directory exists
-      let pythonPath = path.join(medomicsPath, "python")
-      if (fs.existsSync(pythonPath)) {
-        bundledPythonPath = pythonPath
-      }
-    } else {
-      // Create the .medomics directory
+    // Create the app's home folder if it does not exist
+    if (!fs.existsSync(medomicsPath)) {
       fs.mkdirSync(medomicsPath)
     }
 
-    bundledPythonPath = path.join(userPath, ".medomics", "python")
+    bundledPythonPath = path.join(medomicsPath, "python")
   } else {
-    // Check if the python path can be found in the .medomics directory
-    let medomicsDirExists = fs.existsSync(path.join(app.getPath("home"), ".medomics", "python"))
-    if (medomicsDirExists) {
-      bundledPythonPath = path.join(getHomePath(), ".medomics", "python")
-    } else {
-      bundledPythonPath = path.join(process.cwd(), "python")
-    }
+    bundledPythonPath = getDevPythonFolder()
   }
 
   // Check if the python folder is empty, if yes, delete it
@@ -201,31 +202,39 @@ export function getBundledPythonEnvironment() {
 }
 
 export async function installRequiredPythonPackages(mainWindow) {
-  let requirementsFileName = "merged_requirements.txt"
+  let requirementsFileName = PYTHON_REQUIREMENTS_FILE
+  // The bundled Python (it was undefined here before, which made this function throw)
+  const pythonExecutablePath = getBundledPythonEnvironment()
   if (process.env.NODE_ENV === "production") {
-    installPythonPackage(mainWindow, pythonExecutablePath, null, path.join(process.cwd(), "resources", "pythonEnv", requirementsFileName))
+    installPythonPackage(mainWindow, pythonExecutablePath, null, path.join(process.resourcesPath, "pythonEnv", requirementsFileName))
   } else {
     installPythonPackage(mainWindow, pythonExecutablePath, null, path.join(process.cwd(), "pythonEnv", requirementsFileName))
   }
 }
 
+/**
+ * Normalizes a Python package name like pip does (PEP 503): case-insensitive, "-", "_" and "." are equivalent.
+ * @param {String} name - The package name
+ * @returns {String} The normalized name
+ */
+function normalizePythonPackageName(name) {
+  return name.trim().toLowerCase().replace(/[-_.]+/g, "-")
+}
+
 function comparePythonInstalledPackages(pythonPackages, requirements) {
   let missingPackages = []
   for (let i = 0; i < requirements.length; i++) {
-    let requirement = requirements[i]
+    // Ignore comments ("# ...", also at the end of a line)
+    let requirement = requirements[i].split("#")[0].trim()
+    if (requirement === "") continue
     let requirementParts = requirement.split("==")
-    let requirementName = requirementParts[0]
-    let requirementVersion = requirementParts[1]
+    // Remove extras, e.g. "flwr[simulation]" -> "flwr"
+    let requirementName = requirementParts[0].replace(/\[.*\]/, "").trim()
+    let requirementVersion = requirementParts[1] ? requirementParts[1].trim() : undefined
     let found = false
     for (let j = 0; j < pythonPackages.length; j++) {
       let pythonPackage = pythonPackages[j]
-      if (pythonPackage.name === requirementName && pythonPackage.version === requirementVersion) {
-        found = true
-        break
-      } else if (pythonPackage.name.replace('-', '_') === requirementName && pythonPackage.version === requirementVersion) {
-        found = true
-        break
-      } else if (pythonPackage.name.replace('_', '-') === requirementName && pythonPackage.version === requirementVersion) {
+      if (normalizePythonPackageName(pythonPackage.name) === normalizePythonPackageName(requirementName) && (requirementVersion === undefined || pythonPackage.version === requirementVersion)) {
         found = true
         break
       }
@@ -246,9 +255,9 @@ export function checkPythonRequirements(pythonPath = null, requirementsFilePath 
   }
   if (requirementsFilePath === null) {
     if (process.env.NODE_ENV === "production") {
-      requirementsFilePath = path.join(process.resourcesPath, "pythonEnv", "merged_requirements.txt")
+      requirementsFilePath = path.join(process.resourcesPath, "pythonEnv", PYTHON_REQUIREMENTS_FILE)
     } else {
-      requirementsFilePath = path.join(process.cwd(), "pythonEnv", "merged_requirements.txt")
+      requirementsFilePath = path.join(process.cwd(), "pythonEnv", PYTHON_REQUIREMENTS_FILE)
     }
   }
   let pythonPackages = getInstalledPythonPackages(pythonPath)
@@ -348,10 +357,8 @@ export async function installBundledPythonExecutable(mainWindow) {
   let medomicsPath = null
   let pythonParentFolderExtractString = ""
   if (process.env.NODE_ENV === "production") {
-    console.log("getHomePath(): ", getHomePath())
-    let userPath = getHomePath()
-
-    medomicsPath = path.join(userPath, ".medomics")
+    // The app's home folder (~/.medfl-app in MEDfl standalone, ~/.medomics otherwise)
+    medomicsPath = getAppHomeDir()
     pythonParentFolderExtractString = medomicsPath
     let pythonPath = path.join(medomicsPath, "python")
     // Check if the .medomics directory exists
@@ -369,13 +376,7 @@ export async function installBundledPythonExecutable(mainWindow) {
     }
     bundledPythonPath = pythonPath
   } else {
-    // Check if the python path can be found in the .medomics directory
-    let medomicsDirExists = fs.existsSync(path.join(app.getPath("home"), ".medomics", "python"))
-    if (medomicsDirExists) {
-      bundledPythonPath = path.join(getHomePath(), ".medomics", "python")
-    } else {
-      bundledPythonPath = path.join(process.cwd(), "python")
-    }
+    bundledPythonPath = getDevPythonFolder()
     pythonParentFolderExtractString = bundledPythonPath.split("python")[0]
   }
   // Check if the python executable is already installed
@@ -405,9 +406,9 @@ export async function installBundledPythonExecutable(mainWindow) {
 
       // Install the required python packages
       if (process.env.NODE_ENV === "production") {
-        installPythonPackage(mainWindow, pythonExecutablePath, null, path.join(process.cwd(), "resources", "pythonEnv", "merged_requirements.txt"))
+        installPythonPackage(mainWindow, pythonExecutablePath, null, path.join(process.cwd(), "resources", "pythonEnv", PYTHON_REQUIREMENTS_FILE))
       } else {
-        installPythonPackage(mainWindow, pythonExecutablePath, null, path.join(process.cwd(), "pythonEnv", "merged_requirements.txt"))
+        installPythonPackage(mainWindow, pythonExecutablePath, null, path.join(process.cwd(), "pythonEnv", PYTHON_REQUIREMENTS_FILE))
       }
       let removeCommand = `rm ${outputFileName}`
       let removePromise = exec(removeCommand, { shell: "powershell.exe" })
@@ -475,9 +476,9 @@ export async function installBundledPythonExecutable(mainWindow) {
       console.log("process.resourcesPath: ", process.resourcesPath)
       // Install the required python packages
       if (process.env.NODE_ENV === "production") {
-        installPythonPackage(mainWindow, pythonExecutablePath, null, path.join(process.resourcesPath, "pythonEnv", "merged_requirements.txt"))
+        installPythonPackage(mainWindow, pythonExecutablePath, null, path.join(process.resourcesPath, "pythonEnv", PYTHON_REQUIREMENTS_FILE))
       } else {
-        installPythonPackage(mainWindow, pythonExecutablePath, null, path.join(process.cwd(), "pythonEnv", "merged_requirements.txt"))
+        installPythonPackage(mainWindow, pythonExecutablePath, null, path.join(process.cwd(), "pythonEnv", PYTHON_REQUIREMENTS_FILE))
       }
     }
   }

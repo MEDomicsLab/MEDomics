@@ -1,3 +1,8 @@
+import React, { useMemo } from "react"
+import ReactECharts from "echarts-for-react"
+
+// Note: unused duplicate; the chart used by the app is TreeGrowthChart in RoundMetricsChart.jsx
+
 const TreeGrowthChart = ({ roundResults }) => {
   const option = useMemo(() => {
     if (!Array.isArray(roundResults) || roundResults.length === 0) {

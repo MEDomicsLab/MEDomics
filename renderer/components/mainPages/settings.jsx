@@ -17,6 +17,7 @@ import { Column } from "primereact/column"
 import { WorkspaceContext } from "../workspace/workspaceContext"
 import FirstSetupModal from "../generalPurpose/installation/firstSetupModal"
 import { requestBackend } from "../../utilities/requests"
+import { APP_HOME_DIR_NAME } from "../../utilities/medflStandalone"
 const util = require("util")
 const exec = util.promisify(require("child_process").exec)
 
@@ -207,8 +208,9 @@ const SettingsPage = ({ pageId = "settings", checkJupyterIsRunning, startJupyter
       return null
     } else if (process.platform === "darwin") {
       if (process.env.NODE_ENV === "production") {
-        if (fs.existsSync(path.join(process.env.HOME, ".medomics", "mongodb", "bin", "mongod"))) {
-          return path.join(process.env.HOME, ".medomics", "mongodb", "bin", "mongod")
+        // mongod installed in the app's home folder (~/.medfl-app in MEDfl standalone, ~/.medomics otherwise)
+        if (fs.existsSync(path.join(process.env.HOME, APP_HOME_DIR_NAME, "mongodb", "bin", "mongod"))) {
+          return path.join(process.env.HOME, APP_HOME_DIR_NAME, "mongodb", "bin", "mongod")
         }
       } else {
         return "mongod"
@@ -229,8 +231,9 @@ const SettingsPage = ({ pageId = "settings", checkJupyterIsRunning, startJupyter
       }
       console.error("mongod not found in /usr/bin/mongod")
 
-      if (fs.existsSync("/home/" + process.env.USER + "/.medomics/mongodb/bin/mongod")) {
-        return "/home/" + process.env.USER + "/.medomics/mongodb/bin/mongod"
+      // mongod installed in the app's home folder (~/.medfl-app in MEDfl standalone, ~/.medomics otherwise)
+      if (fs.existsSync(path.join(process.env.HOME, APP_HOME_DIR_NAME, "mongodb", "bin", "mongod"))) {
+        return path.join(process.env.HOME, APP_HOME_DIR_NAME, "mongodb", "bin", "mongod")
       }
       return null
     }

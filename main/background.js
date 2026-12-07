@@ -16,6 +16,7 @@ import {
   installRequiredPythonPackages
 } from "./utils/pythonEnv"
 import { installMongoDB, checkRequirements } from "./utils/installation"
+import { APP_DISPLAY_NAME, MEDFL_DOCS_URL, AUTO_UPDATE_ENABLED, getAppHomeDir, getLegacyHomeDir } from "./utils/medflStandalone"
 
 const fs = require("fs")
 const terminalManager = new TerminalManager()
@@ -99,7 +100,7 @@ autoUpdater.on("update-available", (info) => {
     buttons: ["Download", "Later"],
     title: "Application Update",
     message: "A new version is available",
-    detail: `MEDomics ${info.version} is available. You have ${app.getVersion()}. Would you like to download it now?`
+    detail: `${APP_DISPLAY_NAME} ${info.version} is available. You have ${app.getVersion()}. Would you like to download it now?`
   }
 
   dialog.showMessageBox(mainWindow, dialogOpts).then((returnValue) => {
@@ -138,7 +139,7 @@ autoUpdater.on("update-downloaded", (info) => {
     buttons: ["Restart", "Later"],
     title: "Application Update",
     message: "Update Downloaded",
-    detail: `MEDomics ${info.version} has been downloaded. Restart the application to apply the updates.`
+    detail: `${APP_DISPLAY_NAME} ${info.version} has been downloaded. Restart the application to apply the updates.`
   }
 
   // For Linux, provide additional instructions
@@ -150,7 +151,7 @@ autoUpdater.on("update-downloaded", (info) => {
       buttons: ["Copy Command & Quit", "Copy Command", "Later"],
       title: "Application Update",
       message: "Update Downloaded",
-      detail: `MEDomics ${info.version} has been downloaded. On Linux, you may need to run the installer with sudo:\n\nsudo dpkg -i ${path.join(downloadPath, debFilePath)} \n\nClick 'Copy Command & Restart' to copy this command to your clipboard and restart the application, or 'Copy Command' to just copy it.`
+      detail: `${APP_DISPLAY_NAME} ${info.version} has been downloaded. On Linux, you may need to run the installer with sudo:\n\nsudo dpkg -i ${path.join(downloadPath, debFilePath)} \n\nClick 'Copy Command & Restart' to copy this command to your clipboard and restart the application, or 'Copy Command' to just copy it.`
     }
   }
 
@@ -279,7 +280,7 @@ if (isProd) {
         {
           label: "Documentation",
           click() {
-            openWindowFromURL("https://medomics-udes.gitbook.io/medomics-docs")
+            openWindowFromURL(MEDFL_DOCS_URL)
           }
         },
         { type: "separator" },
@@ -961,7 +962,10 @@ app.on("ready", async () => {
       }
     })
   }
-  autoUpdater.checkForUpdatesAndNotify()
+  // MEDfl standalone: auto-updates are off (the release repository is still the MEDomics one)
+  if (AUTO_UPDATE_ENABLED) {
+    autoUpdater.checkForUpdatesAndNotify()
+  }
 })
 
 // Handle theme toggle
@@ -1147,6 +1151,24 @@ async function stopMongoDB(mongoProcess) {
   })
 }
 
+
+/**
+ * @description Returns the path of the mongod installed in the app's home folder
+ * (~/.medfl-app/mongodb in MEDfl standalone, ~/.medomics/mongodb otherwise).
+ * In development mode, the MEDomics folder (~/.medomics/mongodb) is also checked so existing setups keep working.
+ * @returns {String|null} The path to mongod, or null if it is not there
+ */
+function getHomeMongodPath() {
+  const candidates = [path.join(getAppHomeDir(), "mongodb", "bin", "mongod")]
+  if (process.env.NODE_ENV !== "production") {
+    candidates.push(path.join(getLegacyHomeDir(), "mongodb", "bin", "mongod"))
+  }
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate
+  }
+  return null
+}
+
 export function getMongoDBPath() {
   if (process.platform === "win32") {
     // Check if mongod is in the process.env.PATH
@@ -1178,11 +1200,11 @@ export function getMongoDBPath() {
     console.error("mongod not found")
     return null
   } else if (process.platform === "darwin") {
-    // Check if it is installed in the .medomics directory
-    const binPath = path.join(process.env.HOME, ".medomics", "mongodb", "bin", "mongod")
-    if (fs.existsSync(binPath)) {
-      console.log("mongod found in .medomics directory")
-      return binPath
+    // Check if it is installed in the app's home folder (~/.medfl-app in MEDfl standalone, ~/.medomics otherwise)
+    const homeMongod = getHomeMongodPath()
+    if (homeMongod) {
+      console.log("mongod found in " + homeMongod)
+      return homeMongod
     }
     if (process.env.NODE_ENV !== "production") {
       // Check if mongod is in the process.env.PATH
@@ -1228,8 +1250,10 @@ export function getMongoDBPath() {
       return "/usr/local/lib/mongodb/bin/mongod"
     }
 
-    if (fs.existsSync(process.env.HOME + "/.medomics/mongodb/bin/mongod")) {
-      return process.env.HOME + "/.medomics/mongodb/bin/mongod"
+    // Check the app's home folder (~/.medfl-app in MEDfl standalone, ~/.medomics otherwise)
+    const homeMongod = getHomeMongodPath()
+    if (homeMongod) {
+      return homeMongod
     }
     return null
   } else {

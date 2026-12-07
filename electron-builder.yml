@@ -1,5 +1,5 @@
-appId: com.medomics.medapp
-productName: MEDomics # Changed from MEDomicsLab to MEDomics
+appId: com.medomicslab.medfl # MEDfl standalone: own id so it installs next to MEDomics instead of replacing it
+productName: MEDfl # MEDfl standalone (was MEDomics)
 artifactName: "${productName}-${version}-${os}.${ext}" # Added from package.json
 copyright: Copyright © 2023 MEDomicsLab Team
 # Fix for building on Windows when node-gyp is throwing errors on mongodb-client-encryption module
@@ -73,6 +73,8 @@ deb: # Added from package.json
   afterInstall: "build/after-install.sh"
   depends:
     - curl
+    - wget # the first setup downloads Python with wget (main/utils/pythonEnv.js)
+    - tar
     - libcurl4
     - libssl3 | libssl1.1
 afterPack: "build/afterPack.js" # Added from package.json

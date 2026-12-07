@@ -7,7 +7,9 @@ from json import dumps
 import pandas as pd
 import sklearn
 from flask import jsonify
-from pycaret.internal.pipeline import Pipeline
+# Note: "from pycaret.internal.pipeline import Pipeline" was removed: Pipeline is only referenced in
+# commented-out code, and the import made every script (MEDfl included) require PyCaret, which the
+# MEDfl app does not install (PyCaret 3.1 needs numpy<1.24, MEDfl needs numpy>=1.26).
 
 
 def get_json_from_request(request):

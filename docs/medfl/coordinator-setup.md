@@ -224,7 +224,7 @@ You can now [connect the client sites](real-world-client-setup.md). For each cli
 
 | What | Where |
 |---|---|
-| MEDomics' Python environment (with MEDfl) | `~/.medomics/python` (Windows: `C:\Users\<you>\.medomics\python`) |
+| The MEDfl app's Python environment (with MEDfl) | `~/.medfl-app/python` (Windows: `C:\Users\<you>\.medfl-app\python`) |
 | The study's access key (sent by the sites when they connect) | Windows: `%APPDATA%\MEDomics\medfl_agent_token` · macOS: `~/Library/Application Support/MEDomics/medfl_agent_token` · Linux: `~/.config/MEDomics/medfl_agent_token` |
 | The Tailscale API credentials | Encrypted by MEDomics on this computer |
 | Experiments and results | The workspace folder chosen at the first start |

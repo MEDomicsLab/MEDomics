@@ -15,6 +15,7 @@ import { rename, makeACopy, onPaste, onDeleteSequentially, onDrop, createFolder,
 import { MEDDataObject } from "../../../workspace/NewMedDataObject"
 import { PiImage, PiNotebook, PiPen } from "react-icons/pi"
 import fs from "fs"  
+import { MEDFL_STANDALONE, HIDDEN_MODULE_FILE_TYPES } from "../../../../utilities/medflStandalone"
 
 /**
  * @description - This component is the sidebar tools component that will be used in the sidebar component
@@ -298,7 +299,10 @@ const SidebarDirectoryTreeControlled = ({ setExternalSelectedItems, setExternalD
    */
   const onDBClickItem = async (event, item) => {
     if (developerMode) {
-      if (item.type == "medml" ) {
+      if (MEDFL_STANDALONE && HIDDEN_MODULE_FILE_TYPES.includes(item.type)) {
+        // MEDfl standalone: the modules that open these files are not available
+        toast.warn("This file belongs to another MEDomics module and can't be opened in the MEDfl app.")
+      } else if (item.type == "medml" ) {
         dispatchLayout({ type: "openInLearningModule", payload: item })
       } else if (item.type == "medimg") {
         dispatchLayout({ type: "openInExtractionMEDimageModule", payload: item })
@@ -353,7 +357,7 @@ const SidebarDirectoryTreeControlled = ({ setExternalSelectedItems, setExternalD
         event: e,
         props: data
       })
-    } else if (data.type == "medml") {
+    } else if (data.type == "medml" && !MEDFL_STANDALONE) {
       show({
         id: "MENU_MEDML",
         event: e,
@@ -603,10 +607,10 @@ const SidebarDirectoryTreeControlled = ({ setExternalSelectedItems, setExternalD
             <Item id="openInDataTableFromDBViewer" onClick={handleContextMenuAction}>
               DataTable Viewer
             </Item>
-            <Item id="openInDtale" onClick={handleContextMenuAction}>
+            <Item id="openInDtale" hidden={MEDFL_STANDALONE} onClick={handleContextMenuAction}>
               D-Tale
             </Item>
-            <Item id="openInPandasProfiling" onClick={handleContextMenuAction}>
+            <Item id="openInPandasProfiling" hidden={MEDFL_STANDALONE} onClick={handleContextMenuAction}>
               PandasProfiling
             </Item>
           </Submenu>
@@ -648,10 +652,10 @@ const SidebarDirectoryTreeControlled = ({ setExternalSelectedItems, setExternalD
             <Item id="openInDataTableFromDBViewer" onClick={handleContextMenuAction}>
               DataTable Viewer (default)
             </Item>
-            <Item id="openInDtale" onClick={handleContextMenuAction}>
+            <Item id="openInDtale" hidden={MEDFL_STANDALONE} onClick={handleContextMenuAction}>
               D-Tale
             </Item>
-            <Item id="openInPandasProfiling" onClick={handleContextMenuAction}>
+            <Item id="openInPandasProfiling" hidden={MEDFL_STANDALONE} onClick={handleContextMenuAction}>
               PandasProfiling
             </Item>
           </Submenu>
@@ -983,10 +987,10 @@ const SidebarDirectoryTreeControlled = ({ setExternalSelectedItems, setExternalD
             <Item id="openInModelViewer" onClick={handleContextMenuAction}>
               Model viewer (default)
             </Item>
-            <Item id="openInEvaluationModule" onClick={handleContextMenuAction}>
+            <Item id="openInEvaluationModule" hidden={MEDFL_STANDALONE} onClick={handleContextMenuAction}>
               Evaluation Module
             </Item>
-            <Item id="openInApplicationModule" onClick={handleContextMenuAction}>
+            <Item id="openInApplicationModule" hidden={MEDFL_STANDALONE} onClick={handleContextMenuAction}>
               Application Module
             </Item>
           </Submenu>

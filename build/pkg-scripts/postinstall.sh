@@ -4,36 +4,36 @@
 # Create a log file
 LOG_FILE=/tmp/medomics_postinstall.log
 
-# Default MEDomics configuration directory
-MEDOMICS_DIR=~/.medomics
+# Default MEDfl configuration directory
+MEDOMICS_DIR=~/.medfl-app # MEDfl standalone: own folder (was ~/.medomics)
 
 # Name of the requirements file
-REQUIREMENTS_FILE=merged_requirements.txt
+REQUIREMENTS_FILE=medfl_requirements.txt # MEDfl standalone (was merged_requirements.txt)
 
-# Function to locate the MEDomics installation path
+# Function to locate the MEDfl installation path
 find_medomics_path() {
-    if [ -d "/Applications/MEDomics.app" ]; then
-        echo "/Applications/MEDomics.app"
-    elif [ -d "$HOME/Applications/MEDomics.app" ]; then
-        echo "$HOME/Applications/MEDomics.app"
+    if [ -d "/Applications/MEDfl.app" ]; then
+        echo "/Applications/MEDfl.app"
+    elif [ -d "$HOME/Applications/MEDfl.app" ]; then
+        echo "$HOME/Applications/MEDfl.app"
     else
         echo ""
     fi
 }
 
-# Locate MEDomics installation path
+# Locate MEDfl installation path
 MEDOMICS_PATH=$(find_medomics_path)
 
 if [ -z "$MEDOMICS_PATH" ]; then
-    echo "MEDomics installation not found." >>$LOG_FILE
-    echo "Postinstall script failed: MEDomics not installed." >>$LOG_FILE
+    echo "MEDfl installation not found." >>$LOG_FILE
+    echo "Postinstall script failed: MEDfl not installed." >>$LOG_FILE
     # exit 1
     # Debugging purposes : Get all the paths in Applications directory
     echo "Debug: Listing all applications in /Applications" >>$LOG_FILE
     ls -l /Applications >>$LOG_FILE
-    # Getting the requirements file from the git repository : https://raw.githubusercontent.com/MEDomicsLab/MEDomics/refs/heads/dev_autoupdater/pythonEnv/merged_requirements.txt
+    # Getting the requirements file from the git repository : https://raw.githubusercontent.com/MEDomics-UdeS/MEDomicsLab/refs/heads/medfl_standalone/pythonEnv/medfl_requirements.txt
     echo "Debug: Downloading requirements file from GitHub" >>$LOG_FILE
-    curl -fsSL https://raw.githubusercontent.com/MEDomicsLab/MEDomics/refs/heads/dev_autoupdater/pythonEnv/merged_requirements.txt -o "$HOME/Downloads/$REQUIREMENTS_FILE" >>$LOG_FILE 2>&1
+    curl -fsSL https://raw.githubusercontent.com/MEDomics-UdeS/MEDomicsLab/refs/heads/medfl_standalone/pythonEnv/medfl_requirements.txt -o "$HOME/Downloads/$REQUIREMENTS_FILE" >>$LOG_FILE 2>&1
     echo "Debug: Requirements file downloaded to $HOME/Downloads/$REQUIREMENTS_FILE" >>$LOG_FILE
     REQUIREMENTS_FULL_PATH="$HOME/Downloads/$REQUIREMENTS_FILE"
 else

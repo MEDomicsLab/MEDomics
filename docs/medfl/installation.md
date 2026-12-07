@@ -164,6 +164,6 @@ You can now:
 
 | What | Windows | macOS and Linux |
 |---|---|---|
-| Python environment (with MEDfl) | `%USERPROFILE%\.medomics\python` | `~/.medomics/python` |
-| MongoDB (Linux) | | `~/.medomics/mongodb` |
+| Python environment (with MEDfl) | `%USERPROFILE%\.medfl-app\python` | `~/.medfl-app/python` |
+| MongoDB (Linux) | | `~/.medfl-app/mongodb` |
 | Your data, scenes and results | The workspace folder you chose | The workspace folder you chose |

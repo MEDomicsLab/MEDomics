@@ -20,6 +20,7 @@ import { FaGlobeAfrica } from "react-icons/fa"
 import { MdOutlineGroups3, MdSunny } from "react-icons/md"
 import { MdOutlineDarkMode } from "react-icons/md";
 import { useTheme } from "../theme/themeContext"
+import { MEDFL_STANDALONE } from "../../utilities/medflStandalone"
 
 
 /**
@@ -183,6 +184,9 @@ const IconSidebar = ({ onSidebarItemSelect }) => {
           </Nav.Link>
 
           <NavDropdown.Divider className="icon-sidebar-divider" style={{ height: "3rem" }} />
+          {/* MEDfl standalone: the Design layer (Input, Extraction, Exploratory) is hidden */}
+          {!MEDFL_STANDALONE && (
+          <>
           <div className="medomics-layer design">
             <div className="sidebar-icons">
               <Nav.Link
@@ -324,9 +328,13 @@ const IconSidebar = ({ onSidebarItemSelect }) => {
             <div className="medomics-layer-text">Design</div>
           </div>
           <NavDropdown.Divider style={{ height: "3rem" }} />
+          </>
+          )}
 
           <div className="medomics-layer development ">
             <div className="sidebar-icons">
+              {/* MEDfl standalone: Learning is hidden */}
+              {!MEDFL_STANDALONE && (
               <Nav.Link
                 className="learningNav btnSidebar align-center"
                 data-pr-at="right center"
@@ -339,6 +347,7 @@ const IconSidebar = ({ onSidebarItemSelect }) => {
               >
                 <LuNetwork style={{ height: "1.7rem", width: "auto", rotate: "-90deg" }} />
               </Nav.Link>
+              )}
 
               {/* <Nav.Link
                 className="medflNav btnSidebar align-center"
@@ -467,6 +476,9 @@ const IconSidebar = ({ onSidebarItemSelect }) => {
                   />
                 </div>
               </Nav.Link>
+              {/* MEDfl standalone: Evaluation (MED3pa, Models Evaluation) and the extra MEDfl file panel are hidden */}
+              {!MEDFL_STANDALONE && (
+              <>
               <Nav.Link
                 className="evaluationNav btnSidebar align-center"
                 data-pr-at="right center"
@@ -539,9 +551,14 @@ const IconSidebar = ({ onSidebarItemSelect }) => {
               >
                 <PiGraphFill style={{ height: "2.2rem", width: "auto" }} />
               </Nav.Link>
+              </>
+              )}
             </div>
-            <div className="medomics-layer-text">Development</div>
+            <div className="medomics-layer-text">{MEDFL_STANDALONE ? "MEDfl" : "Development"}</div>
           </div>
+          {/* MEDfl standalone: the Deployment layer (Application) is hidden */}
+          {!MEDFL_STANDALONE && (
+          <>
           <NavDropdown.Divider style={{ height: "3rem" }} />
 
           <div className="medomics-layer deployment">
@@ -562,6 +579,8 @@ const IconSidebar = ({ onSidebarItemSelect }) => {
             </div>
             <div className="medomics-layer-text">Deployment</div>
           </div>
+          </>
+          )}
 
           {/* div that puts the buttons to the bottom of the sidebar*/}
           <div className="d-flex icon-sidebar-divider" style={{ flexGrow: "0.85" }}></div>

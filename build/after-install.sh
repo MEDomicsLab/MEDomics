@@ -1,6 +1,6 @@
 #!/bin/bash
 # ---------------------------------------------------------------------------
-# MEDomics – MongoDB post-install script (deb)
+# MEDfl – MongoDB post-install script (deb)
 #
 # Downloads the official MongoDB tarball directly from fastdl.mongodb.org
 # so we no longer depend on apt repository GPG keys (which can rotate and
@@ -16,6 +16,40 @@ set -e
 TIME=$(date +"%Y-%m-%d_%H-%M-%S")
 LOG_FILE=/tmp/after-install-$TIME.log
 echo "After install script is running" >"$LOG_FILE"
+
+# ── Make the app usable by every user ─────────────────────────────────────
+# Done first: the MongoDB section below can stop the script early (exit 0),
+# and these steps must always run.
+# A package built with a strict umask (e.g. 077) contains files readable by
+# root only; then the app cannot start for a normal user. Make the app folder
+# readable (and folders/executables traversable) by all users.
+APP_DIR="/opt/MEDfl"
+if [ -d "$APP_DIR" ]; then
+    chmod -R u+rwX,go+rX,go-w "$APP_DIR" >>"$LOG_FILE" 2>&1 \
+        && echo "Permissions fixed on $APP_DIR" >>"$LOG_FILE" \
+        || echo "WARNING: Failed to fix permissions on $APP_DIR" >>"$LOG_FILE"
+fi
+# Menu entry and icons of the app
+for f in /usr/share/applications/medfl-platform.desktop /usr/share/icons/hicolor/*/apps/medfl-platform.png; do
+    [ -e "$f" ] && chmod 644 "$f" >>"$LOG_FILE" 2>&1 || true
+done
+[ -d /usr/share/doc/medfl-platform ] && chmod -R u+rwX,go+rX "/usr/share/doc/medfl-platform" >>"$LOG_FILE" 2>&1 || true
+
+# ── Fix Electron chrome-sandbox SUID permissions ──────────────────────────
+# Electron requires chrome-sandbox to be owned by root with mode 4755 (SUID).
+# Without this, launching from the GNOME application menu crashes with:
+#   FATAL:setuid_sandbox_host.cc - "chrome-sandbox is not configured correctly"
+SANDBOX_PATH="/opt/MEDfl/chrome-sandbox"
+if [ -f "$SANDBOX_PATH" ]; then
+    if chown root:root "$SANDBOX_PATH" >>"$LOG_FILE" 2>&1 && chmod 4755 "$SANDBOX_PATH" >>"$LOG_FILE" 2>&1; then
+        echo "chrome-sandbox SUID bit set on $SANDBOX_PATH" >>"$LOG_FILE"
+    else
+        echo "WARNING: Failed to set chrome-sandbox owner/mode on $SANDBOX_PATH" >>"$LOG_FILE"
+    fi
+else
+    echo "WARNING: $SANDBOX_PATH not found – sandbox permissions not set" >>"$LOG_FILE"
+fi
+
 
 # ── Clean up old apt-based MongoDB repo config (from previous installs) ───
 rm -f /usr/share/keyrings/mongodb-server-8.0.gpg 2>/dev/null || true
@@ -185,6 +219,8 @@ fi
 ln -sf "$INSTALL_DIR/bin/mongos" /usr/local/bin/mongos 2>/dev/null || true
 # Also place in /usr/bin as a fallback (getMongoDBPath checks this directly)
 ln -sf "$INSTALL_DIR/bin/mongod" /usr/bin/mongod 2>/dev/null || true
+# MongoDB must be runnable by every user (the app starts mongod as the logged-in user)
+chmod -R u+rwX,go+rX,go-w "$INSTALL_DIR" >>"$LOG_FILE" 2>&1 || true
 
 # ── Clean up ──────────────────────────────────────────────────────────────
 rm -rf "$TEMP_DIR"
@@ -199,21 +235,6 @@ if command -v mongod &>/dev/null; then
     fi
 else
     echo "WARNING: mongod not found on PATH after install." >>"$LOG_FILE"
-fi
-
-# ── Fix Electron chrome-sandbox SUID permissions ──────────────────────────
-# Electron requires chrome-sandbox to be owned by root with mode 4755 (SUID).
-# Without this, launching from the GNOME application menu crashes with:
-#   FATAL:setuid_sandbox_host.cc - "chrome-sandbox is not configured correctly"
-SANDBOX_PATH="/opt/MEDomics/chrome-sandbox"
-if [ -f "$SANDBOX_PATH" ]; then
-    if chown root:root "$SANDBOX_PATH" >>"$LOG_FILE" 2>&1 && chmod 4755 "$SANDBOX_PATH" >>"$LOG_FILE" 2>&1; then
-        echo "chrome-sandbox SUID bit set on $SANDBOX_PATH" >>"$LOG_FILE"
-    else
-        echo "WARNING: Failed to set chrome-sandbox owner/mode on $SANDBOX_PATH" >>"$LOG_FILE"
-    fi
-else
-    echo "WARNING: $SANDBOX_PATH not found – sandbox permissions not set" >>"$LOG_FILE"
 fi
 
 echo "After install script completed" >>"$LOG_FILE"
