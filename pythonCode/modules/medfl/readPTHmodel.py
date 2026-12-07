@@ -9,6 +9,8 @@ sys.path.append(
 
 from med_libs.GoExecutionScript import GoExecutionScript, parse_arguments
 from med_libs.server_utils import go_print
+# this folder, for rw_transfer
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 json_params_dict, id_ = parse_arguments()
 go_print("running readPTHmodel.py:" + id_)
@@ -40,6 +42,25 @@ class GoExecScriptReadPthModel(GoExecutionScript):
             raise FileNotFoundError(f"Model file not found at: {pth_path}")
 
         go_print(f"Reading pretrained model architecture from: {pth_path}")
+
+        # a model saved by the simulation (real-world transfer learning): read and converted like the server does
+        if pth_path.lower().endswith(".medflmodel"):
+            from rw_transfer import load_simulation_model
+
+            model = load_simulation_model(pth_path)
+            hidden_dims = model.architecture["hidden_dims"]
+            self.results = {
+                "data": {
+                    "num_layers": len(hidden_dims),
+                    "hidden_size": hidden_dims[0],
+                    "input_size": len(model.features),
+                    "features": model.features,
+                    "target": model.target,
+                    "package": True,
+                },
+                "stringFromBackend": "Simulation model successfully read.",
+            }
+            return self.results
 
         # Same loading rules as the simulation (plain state_dict only)
         try:

@@ -56,6 +56,12 @@ const NodeObject = ({ id, data, nodeSpecific, nodeBody, defaultSettings, onClick
   }, [])
 
   useEffect(() => {
+    // MEDfl network view: a connected site is online; a machine is online when Tailscale says so
+    if (data.device && data.networkRole) {
+      const online = data.networkRole === "site" || (typeof data.device.online === "boolean" ? data.device.online : Date.now() - new Date(data.device.lastSeen).getTime() < 5 * 60 * 1000)
+      setNodeStatus(online ? "Online" : "Offline")
+      return
+    }
     // if the node has run, we update the status of the node
     if (data.device) {
       const lastSeen = new Date(data.device.lastSeen)
@@ -68,7 +74,15 @@ const NodeObject = ({ id, data, nodeSpecific, nodeBody, defaultSettings, onClick
     } else {
       setNodeStatus("")
     }
-  }, [data.device?.lastSeen])
+  }, [data.device?.lastSeen, data.device?.online, data.networkRole])
+
+  // MEDfl network view colors (card background, status dot)
+  const networkColors = () => {
+    if (data.networkRole === "machine") return nodeStatus === "Online" ? ["#f1f3f5", "#adb5bd"] : ["#F0808030", "#FF0000"]
+    if (nodeStatus === "Online") return ["#C1E1C1", "#4CBB17"]
+    return ["#F0808050", "#FF0000"]
+  }
+  const networkLabel = { server: "Central Server", site: "Site", machine: "Machine without a MEDfl site" }[data.networkRole]
 
   /**
    * @description
@@ -130,7 +144,7 @@ const NodeObject = ({ id, data, nodeSpecific, nodeBody, defaultSettings, onClick
             }}
           >
             <img src={`/icon/${flowInfos.type}/` + `${data.internal.img.replaceAll(" ", "_")}`} alt={data.internal.img} style={{ width: "15px", marginRight: "5px" }} />
-            {data.device.tags || [].includes("tag:server") ? "Central Server" : "Client"}
+            {networkLabel || (data.internal.type === "flrwServerNode" ? "Central Server" : "Client")}
           </div>
         ) : (
           <div className="d-flex justify-content-between"></div>
@@ -156,14 +170,24 @@ const NodeObject = ({ id, data, nodeSpecific, nodeBody, defaultSettings, onClick
           onClick={(e) => (data.internal.isLocked ? null : onClickCustom ? onClickCustom(e) : op.current.toggle(e))}
           // if the node has run and the results pane is displayed, the node is displayed normally
           // if the node has not run and the results pane is displayed, the node is displayed with a notRun class (see .css file)
-          className={`text-left ${data.internal.hasRun && showResultsPane ? "" : showResultsPane ? "notRun" : ""} `}
-          style={{ backgroundColor: nodeStatus == "Online" && data.isOnWs ? "#C1E1C1" : nodeStatus == "Offline" ? "#F0808050" : nodeStatus == "Online" && !data.isOnWs ? "#f0cc8050" : "" }}
+          className={`text-left ${data.internal.hasRun && showResultsPane ? "" : showResultsPane ? "notRun" : ""} ${data.className || ""}`}
+          style={{
+            backgroundColor: data.networkRole
+              ? networkColors()[0]
+              : nodeStatus == "Online" && data.isOnWs
+              ? "#C1E1C1"
+              : nodeStatus == "Offline"
+              ? "#F0808050"
+              : nodeStatus == "Online" && !data.isOnWs
+              ? "#f0cc8050"
+              : ""
+          }}
           header={
             <>
               {data.device && (
                 <span
                   style={{
-                    backgroundColor: nodeStatus == "Online" && data.isOnWs ? "#4CBB17" : nodeStatus == "Offline" ? "#FF0000" : "#ff9900ff",
+                    backgroundColor: data.networkRole ? networkColors()[1] : nodeStatus == "Online" && data.isOnWs ? "#4CBB17" : nodeStatus == "Offline" ? "#FF0000" : "#ff9900ff",
                     width: "0.5rem",
                     height: "0.5rem",
                     borderRadius: "50%",

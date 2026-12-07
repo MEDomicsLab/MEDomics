@@ -59,7 +59,7 @@ const nodesParams = {
     output: ["model"],
     img: "model.png",
     title: "Model",
-    section: "initialization",
+    section: "train",
     possibleSettings: {}
   },
 
@@ -87,31 +87,9 @@ const nodesParams = {
     title: "FL Strategy",
     section: "train",
     possibleSettings: {}
-  },
-  federated_shap: {
-    type: "flShapNode",
-    classes: "object",
-    nbInput: 1,
-    nbOutput: 0,
-    input: ["fl_strategy"],
-    output: ["federated_shap"],
-    img: "shap.png",
-    title: "Federated SHAP",
-    section: "explainability",
-    possibleSettings: {}
-  },
-  holdout_test: {
-    type: "flHoldoutNode",
-    classes: "object",
-    nbInput: 1,
-    nbOutput: 0,
-    input: ["fl_strategy"],
-    output: ["holdout_test"],
-    img: "results.png",
-    title: "Holdout Test",
-    section: "evaluation",
-    possibleSettings: {}
   }
+  // federated SHAP, the holdout test, threshold optimization and model saving are Post-training options
+  // of the scene (components/medfl/postTraining), not nodes
   // fl_pipeline: {
   //   type: "flPipelineNode",
   //   classes: "object ",

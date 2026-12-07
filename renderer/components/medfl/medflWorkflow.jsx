@@ -43,8 +43,9 @@ import FlOptimizeNode from "./nodesTypes/flOptimizeNode.jsx"
 import FlStrategyNode from "./nodesTypes/flStrategyNode.jsx"
 import FlPipelineNode from "./nodesTypes/flPipelineNode.jsx"
 import FlResultsNode from "./nodesTypes/flResultsNode.jsx"
-import FlShapNode from "./nodesTypes/flShapNode.jsx"
-import FlHoldoutNode from "./nodesTypes/flHoldoutNode.jsx"
+import PostTrainingPanel from "./postTraining/PostTrainingPanel.jsx"
+import { defaultPostTraining, migrateScene, validatePostTraining } from "./postTraining/postTraining"
+import { isMisplaced, markMisplacedNodes } from "./misplacedNodes"
 import { Button } from "primereact/button"
 import RunPipelineModal from "./runPipelineModal"
 import FlConfigModal from "./flConfigModal"
@@ -124,6 +125,9 @@ const MedflWorkflow = ({ setWorkflowType, workflowType }) => {
 
   const [allConfigResults, setAllresults] = useState([])
 
+  // SHAP, holdout test, threshold optimization and model saving, run after training (saved with the scene)
+  const [postTraining, setPostTraining] = useState(() => defaultPostTraining(false))
+
   const { updatePipelineConfigs } = useMEDflContext()
 
   // declare node types using useMemo hook to avoid re-creating component types unnecessarily (it memorizes the output) https://www.w3schools.com/react/react_usememo.asp
@@ -145,8 +149,6 @@ const MedflWorkflow = ({ setWorkflowType, workflowType }) => {
       flTrainModelNode: FlTrainModelNode,
       flSaveModelNode: FlSaveModelNode,
       flMergeresultsNode: FlCompareResults,
-      flShapNode: FlShapNode,
-      flHoldoutNode: FlHoldoutNode,
       boxNode: boxNode,
       analysisBoxNode: analysisBoxNode
     }),
@@ -260,53 +262,22 @@ const MedflWorkflow = ({ setWorkflowType, workflowType }) => {
         "box-initialization"
       )
       let trainBox = createBoxNode(
-        { x: 800, y: 250 },
+        { x: 800, y: 0 },
         {
           nodeType: "boxNode",
           name: "Training",
           draggable: false,
           selectable: true,
           image: "",
-          size: { width: 500, height: 500 },
-          borderColor: "rgba(173, 230, 150, 0.8)",
+          size: { width: 1000, height: 1000 },
+          borderColor: "rgba(120, 170, 235, 0.8)",
           selectedBorderColor: "rgb(255, 187, 0)"
         },
         "box-training"
       )
 
-      let explainabilityBox = createBoxNode(
-        { x: 1500, y: 150 },
-        {
-          nodeType: "boxNode",
-          name: "Explainability",
-          draggable: false,
-          selectable: true,
-          image: "",
-          size: { width: 500, height: 300 },
-          borderColor: "rgba(230, 194, 150, 0.8)",
-          selectedBorderColor: "rgb(255, 187, 0)"
-        },
-        "box-explainability"
-      )
-
-      // holds the Holdout Test node (nodes are checked against the box named like their section)
-      let evaluationBox = createBoxNode(
-        { x: 1500, y: 550 },
-        {
-          nodeType: "boxNode",
-          name: "Evaluation",
-          draggable: false,
-          selectable: true,
-          image: "",
-          size: { width: 500, height: 300 },
-          borderColor: "rgba(150, 190, 230, 0.8)",
-          selectedBorderColor: "rgb(255, 187, 0)"
-        },
-        "box-evaluation"
-      )
-
-      // const newBoxes = [initBox, trainBox, analysisBox]
-      const newBoxes = [initBox, trainBox, explainabilityBox, evaluationBox]
+      // SHAP and the holdout test are Post-training options now (no Explainability / Evaluation boxes)
+      const newBoxes = [initBox, trainBox]
       newBoxes.forEach((box) => {
         const exists = nodes.find((node) => node.name == box.name && (node.type == "boxNode" || node.type == "analysisBoxNode"))
         if (exists && exists.type === "analysisBoxNode" && !exists.data.setupParam) {
@@ -685,18 +656,14 @@ const MedflWorkflow = ({ setWorkflowType, workflowType }) => {
         }
       }
 
-      if (!node.data.setupParam.section) return
-      const boxNode = nodes.find((n) => n.id.startsWith("box-") && n.name.toLowerCase() === node.data.setupParam.section.toLowerCase())
-      if (!boxNode) return
-      const maxPosX = boxNode ? boxNode.position.x + boxNode.width - node.width : 1000 // Default max position if no box node found
-      const minPosX = boxNode ? boxNode.position.x + 60 : 0 // Default min position if no box node  (60 is side bar width)
-      const maxPosY = boxNode ? boxNode.position.y + boxNode.height - node.height : 1000 // Default max position if no box node found
-      const minPosY = boxNode ? boxNode.position.y : 0 // Default min position if no box node found
-      if (node.position.x < minPosX || node.position.x > maxPosX || node.position.y < minPosY || node.position.y > maxPosY) {
-        node.data.className = "misplaced"
-      } else {
-        node.data.className = ""
-      }
+      // red outline when the node leaves the box of its section (only a warning, the run is not blocked)
+      setNodes((nds) => {
+        const current = nds.find((n) => n.id === node.id)
+        if (!current) return nds
+        const wanted = isMisplaced({ ...current, position: node.position }, nds) ? "misplaced" : ""
+        if ((current.data?.className || "") === wanted) return nds
+        return nds.map((n) => (n.id === node.id ? { ...n, data: { ...n.data, className: wanted } } : n))
+      })
     },
     [nodes, intersections]
   )
@@ -729,11 +696,20 @@ const MedflWorkflow = ({ setWorkflowType, workflowType }) => {
    *
    * This function updates the workflow with the new scene
    */
-  const updateScene = (newScene) => {
-    console.log("Scene updating", newScene)
-    if (newScene) {
-      if (Object.keys(newScene).length > 0) {
+  const updateScene = (loadedScene) => {
+    console.log("Scene updating", loadedScene)
+    if (loadedScene) {
+      if (Object.keys(loadedScene).length > 0) {
+        // the former SHAP / Holdout Test nodes of older scenes become Post-training options
+        const { scene: newScene, postTraining: scenePostTraining, migrated, warnings } = migrateScene(loadedScene, false)
+        setPostTraining(scenePostTraining)
+        if (migrated) toast.info("The SHAP / Holdout Test nodes of this scene were moved to the Post-training options (top right). Save the scene to keep this change.")
+        warnings.forEach((warning) => toast.warn(warning))
         Object.values(newScene.nodes).forEach((node) => {
+          // the boxes stay locked; the other nodes are draggable (older scenes saved draggable: false
+          // when the results pane was open, which made a node drag pan the whole canvas)
+          node.draggable = !node.id.startsWith("box-")
+          delete node.dragging
           if (!node.id.includes("opt")) {
             let subworkflowType = node.data.internal.subflowId != "MAIN" ? "flNetwork" : "fl"
             let setupParams = deepCopy(staticNodesParams[subworkflowType][node.data.internal.type])
@@ -743,7 +719,7 @@ const MedflWorkflow = ({ setWorkflowType, workflowType }) => {
         })
         const { x = 0, y = 0, zoom = 1 } = newScene.viewport
         setMLType(newScene.MLType)
-        setNodes(newScene.nodes || [])
+        setNodes(markMisplacedNodes(newScene.nodes || []))
         setEdges(newScene.edges || [])
         setViewport({ x, y, zoom })
         setIntersections(newScene.intersections || [])
@@ -945,12 +921,31 @@ const MedflWorkflow = ({ setWorkflowType, workflowType }) => {
    * execute the whole workflow
    */
   const onRun = useCallback(() => {
+    const postTrainingErrors = validatePostTraining(postTraining, false)
+    if (postTrainingErrors.length) {
+      postTrainingErrors.forEach((error) => toast.error(error))
+      return
+    }
+    // an XGBoost model linked to several FL Strategy nodes would run the same experiment several times
+    // (e.g. the model was switched to XGBoost after being linked)
+    const xgbModelsWithSeveralStrategies = nodes.filter(
+      (node) =>
+        node.type === "flModelNode" &&
+        String(node.data?.internal?.settings?.modelType || "nn").toLowerCase() === "xgboost" &&
+        edges.filter((edge) => edge.source === node.id && nodes.find((target) => target.id === edge.target)?.type === "flStrategyNode").length > 1
+    )
+    if (xgbModelsWithSeveralStrategies.length) {
+      xgbModelsWithSeveralStrategies.forEach((node) =>
+        toast.error(`The XGBoost model "${node.data.internal.name}" is linked to several FL Strategy nodes. Keep only one: XGBoost ignores the aggregation algorithm.`)
+      )
+      return
+    }
     setRunModal(true)
 
     if (reactFlowInstance) {
       getFlSettings(nodes)
     }
-  }, [reactFlowInstance, MLType, nodes, edges, intersections, configPath])
+  }, [reactFlowInstance, MLType, nodes, edges, intersections, configPath, postTraining])
 
   // The scene is stored as metadata.json inside the .fl zip.
   // The write is awaited so the zip is not repacked before it finishes (that left empty files in the scene)
@@ -966,8 +961,13 @@ const MedflWorkflow = ({ setWorkflowType, workflowType }) => {
       flow.MLType = MLType
       flow.nodes.forEach((node) => {
         node.data.setupParam = null
+        // interaction state of the canvas, restored when the scene is loaded
+        delete node.draggable
+        delete node.dragging
+        delete node.selected
       })
       flow.intersections = intersections
+      flow.postTraining = postTraining
 
       try {
         if (scenePath) {
@@ -1002,7 +1002,7 @@ const MedflWorkflow = ({ setWorkflowType, workflowType }) => {
         toast.error("The scene could not be saved")
       }
     },
-    [reactFlowInstance, MLType, intersections, scenePath, globalData]
+    [reactFlowInstance, MLType, intersections, scenePath, globalData, postTraining]
   )
 
   /**
@@ -1014,6 +1014,7 @@ const MedflWorkflow = ({ setWorkflowType, workflowType }) => {
       setNodes([])
       setEdges([])
       setIntersections([])
+      setPostTraining(defaultPostTraining(false))
     }
   }, [])
 
@@ -1228,8 +1229,30 @@ const MedflWorkflow = ({ setWorkflowType, workflowType }) => {
   // optimise hyperparameters
   const runFlOptimisation = (flConfig, dbConfigfile) => {
     let optim_params
+    const optimNode = flConfig[0]["flOptimizeNode"]
+    // the node shows Grid Search until the user changes it, but saves the type only on change
+    const optimType = optimNode["optimisation Type"] || "gridSearch"
 
-    switch (flConfig[0]["flOptimizeNode"]["optimisation Type"]) {
+    // all the fields used below are required: stop before running if one is empty
+    const isEmpty = (value) => value === undefined || value === null || String(value).trim() === "" || (Array.isArray(value) && value.length === 0)
+    const missing = []
+    const optunaRanges = ["Number of layers", "Hidden layers size", "Number of epochs", "Learning rate"]
+    const requiredFields = optimType === "optunaCentral" ? ["Optimiser", "Number of trials", "optimisation direction"] : ["Metric", "Hidden dimentions", "Learning rate", "Max epochs"]
+    if (optimType === "optunaCentral") {
+      optunaRanges.forEach((range) => {
+        const bounds = ["Min", "Max"].filter((bound) => isEmpty(optimNode[range]?.[bound]))
+        if (bounds.length > 0) missing.push(`${range} (${bounds.join(", ")})`)
+      })
+    }
+    requiredFields.forEach((field) => {
+      if (isEmpty(optimNode[field])) missing.push(field)
+    })
+    if (missing.length > 0) {
+      toast.error(`Fill these Optimize node fields: ${missing.join(" · ")}`)
+      return
+    }
+
+    switch (optimType) {
       case "optunaCentral":
         optim_params = {
           num_layers: { low: flConfig[0]["flOptimizeNode"]["Number of layers"]["Min"], high: flConfig[0]["flOptimizeNode"]["Number of layers"]["Max"] },
@@ -1264,7 +1287,7 @@ const MedflWorkflow = ({ setWorkflowType, workflowType }) => {
         param_grid: optim_params,
         metric: flConfig[0]["flOptimizeNode"]["Metric"],
         direction: flConfig[0]["flOptimizeNode"]["optimisation direction"],
-        type: flConfig[0]["flOptimizeNode"]["optimisation Type"]
+        type: optimType
       },
       dbConfigfile: dbConfigfile
     }
@@ -1373,6 +1396,7 @@ const MedflWorkflow = ({ setWorkflowType, workflowType }) => {
         }}
         configs={getConfigs(treeData, 0)}
         nodes={nodes}
+        postTraining={postTraining}
         onRun={(flConfig, mode) => {
           // updatePipelineConfigs(ALL_CONFIGS)
           updatePipelineConfigs(flConfig)
@@ -1383,7 +1407,7 @@ const MedflWorkflow = ({ setWorkflowType, workflowType }) => {
             // runFlPipeline(ALL_CONFIGS, flConfigFile?.path)
             runFlPipeline(flConfig, flConfigFile?.path)
           } else {
-            setOptimType(flConfig[0]["flOptimizeNode"]["optimisation Type"])
+            setOptimType(flConfig[0]["flOptimizeNode"]["optimisation Type"] || "gridSearch")
             runFlOptimisation(flConfig, flConfigFile?.path)
           }
         }}
@@ -1415,7 +1439,8 @@ const MedflWorkflow = ({ setWorkflowType, workflowType }) => {
         uiTopRight={
           <>
             {workflowType == "fl" && (
-              <>
+              <div className="d-flex gap-2 align-items-center">
+                <PostTrainingPanel value={postTraining} onChange={setPostTraining} />
                 <BtnDiv
                   buttonsList={[
                     { type: "run", onClick: onRun, disabled: !canRun },
@@ -1429,7 +1454,7 @@ const MedflWorkflow = ({ setWorkflowType, workflowType }) => {
                     { type: "load", onClick: onLoad }
                   ]}
                 />
-              </>
+              </div>
             )}
           </>
         }

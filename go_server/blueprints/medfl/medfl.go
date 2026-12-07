@@ -79,8 +79,10 @@ func AddHandleFunc() {
 
 type Agent struct {
 	ID string
-	mu sync.Mutex
-	ws *websocket.Conn
+	// IP address the agent connected from (its Tailscale address, or a loopback one on this computer)
+	Addr string
+	mu   sync.Mutex
+	ws   *websocket.Conn
 }
 
 type Hub struct {
@@ -96,6 +98,18 @@ func (h *Hub) Get(id string) (*Agent, bool) {
 	h.mu.RUnlock()
 	return a, ok
 }
+
+// Addresses returns the IP address of each connected agent (agent ID -> IP)
+func (h *Hub) Addresses() map[string]string {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	out := make(map[string]string, len(h.agents))
+	for id, a := range h.agents {
+		out[id] = a.Addr
+	}
+	return out
+}
+
 func (h *Hub) List() []string {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -201,7 +215,11 @@ func addRealtimeOrchestratorRoutes() {
 					log.Printf("Agent %s connected without a study token (started by hand)", m.ID)
 				}
 				id = m.ID
-				wsHub.Set(id, &Agent{ID: id, ws: ws})
+				addr := ""
+				if ip := requestIP(r); ip != nil {
+					addr = ip.String()
+				}
+				wsHub.Set(id, &Agent{ID: id, Addr: addr, ws: ws})
 				log.Printf("HELLO from %s (%s)", id, r.RemoteAddr)
 
 			case "STATS_RESULT":

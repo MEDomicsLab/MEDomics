@@ -95,7 +95,19 @@ export default function FlClientNode({ id, data }) {
         // the body of the node is a form select (particular to this node)
         nodeBody={
           <>
-            {data.isOnWs && (
+            {data.networkRole === "site" && data.siteMachine && (
+              <div className="text-center text-muted" style={{ fontSize: 10, lineHeight: 1.3 }}>
+                on <strong>{data.siteMachine.hostname}</strong>
+                {data.siteMachine.os && data.siteMachine.os !== "unknown" ? ` · ${data.siteMachine.os}` : ""}
+                {data.siteMachine.addresses?.[0] ? ` · ${data.siteMachine.addresses[0]}` : ""}
+              </div>
+            )}
+            {data.networkRole === "machine" && (
+              <div className="text-center text-muted" style={{ fontSize: 10 }}>
+                No MEDfl site connected
+              </div>
+            )}
+            {!data.networkRole && data.isOnWs && (
               <div className="mx-auto d-flex gap-2 justify-content-center  " style={{ fontSize: 10 }}>
                 {/* <Form.Check
                   onClick={(e) => e.stopPropagation()}

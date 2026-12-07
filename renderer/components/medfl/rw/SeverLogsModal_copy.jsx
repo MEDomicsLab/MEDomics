@@ -35,6 +35,7 @@ import { buildNotebookText, buildServerNotebookText, buildXgbServerNotebookText 
 import XGBoostFeatureImportance from "./XGBoostFeatureImportance"
 import FederatedShapResults from "../ShapResults"
 import FederatedHoldoutResults from "./FederatedHoldoutResults"
+import { buildPostTrainingConfig, REAL_WORLD_MODELS_FOLDER } from "../postTraining/postTraining"
 import { FaClipboardCheck } from "react-icons/fa"
 
 // The MEDfl server prints the federated holdout results as JSON on a line starting with this marker
@@ -55,7 +56,7 @@ const styles = {
   logEntry: { padding: "0.25rem 0", borderBottom: "1px solid #f0f0f0" }
 }
 
-const NewServerLogsModal = ({ show, onHide, nodes, onSaveScean, setRunServer, configs, datasetConfig }) => {
+const NewServerLogsModal = ({ show, onHide, nodes, onSaveScean, setRunServer, configs, datasetConfig, postTraining }) => {
   const { port } = useContext(WorkspaceContext)
   const { pageId, configPath } = useContext(PageInfosContext)
   const { globalData } = useContext(DataContext)
@@ -146,9 +147,24 @@ const NewServerLogsModal = ({ show, onHide, nodes, onSaveScean, setRunServer, co
         console.log("nodeData", nodeData, "nodeType", nodeType)
         fullConfig[index][nodeType === "groupNode" ? "Network" : nodeType] = nodeData
       })
+      // the Post-training options of the scene apply to every configuration
+      Object.assign(fullConfig[index], buildPostTrainingConfig(postTraining, true))
     })
     setConfig(fullConfig)
   }
+
+  // "Save the final model" of the Post-training options (see rw_model_saving.py)
+  const modelSavingFields = (index) => ({
+    flModelSaving: experimentConfig?.[index]?.flModelSaving || { saveModel: false },
+    modelsFolder: globalData?.["ROOT"]?.path ? `${globalData["ROOT"].path}/EXPERIMENTS/FL/Models/${REAL_WORLD_MODELS_FOLDER}` : "",
+    sceneName: configPath ? configPath.slice(configPath.lastIndexOf("/") + 1).replace(/\.[^.]*$/, "") : "",
+    configIndex: index,
+    configCount: experimentConfig?.length || 1
+  })
+
+  // read by the server log handlers, which can hold an older render's experimentConfig
+  const experimentConfigRef = useRef(null)
+  experimentConfigRef.current = experimentConfig
 
   useEffect(() => setConfig(null), [show])
   useEffect(() => {
@@ -446,12 +462,28 @@ const NewServerLogsModal = ({ show, onHide, nodes, onSaveScean, setRunServer, co
   const saveFederatedHoldoutResult = (idx, result) => {
     // the server answer has a "pending"/"disabled" status when there is no result
     if (!result || result.status === "disabled" || result.status === "pending") return
+    // threshold optimization without the holdout test: MEDfl ran its holdout step without holdout files,
+    // only the threshold selection is kept
+    const thresholdOnly = !!experimentConfigRef.current?.[idx]?.flRwHoldoutNode?.thresholdOnly
+    const selection = result.threshold_selection
+    const stored = thresholdOnly
+      ? {
+          threshold_only: true,
+          backend: result.backend,
+          minimum_samples: result.minimum_samples,
+          status: selection?.status || "failed",
+          error: selection ? selection.error : result.error || "No threshold selection was returned",
+          threshold_selection: selection || null
+        }
+      : result
     setFederatedHoldoutResults((prev) => {
       const next = ensureIndex(prev, idx, null)
-      next[idx] = result
+      next[idx] = stored
       return next
     })
-    if (result.status !== "completed") toast.warn(`Federated holdout test of configuration ${idx + 1} failed: ${result.error || result.status}`)
+    if (stored.status !== "completed") {
+      toast.warn(`${thresholdOnly ? "Threshold optimization" : "Federated holdout test"} of configuration ${idx + 1} failed: ${stored.error || stored.status}`)
+    }
   }
 
   // The result is one JSON line, but a long line can be split over several log events
@@ -545,22 +577,8 @@ const NewServerLogsModal = ({ show, onHide, nodes, onSaveScean, setRunServer, co
       setMinFitClients(config.minFitClients || 3)
       setMinEvaluateClients(config.minEvaluateClients || 3)
       setMinAvailableClientsForm(config.minAvailableClients || 3)
-      const isSaveModel = strategyConfigs[0].data.internal.settings.isSaveModel || false
-      setTheSavingpath(isSaveModel)
     }
   }, [strategyConfigs])
-
-  const setTheSavingpath = async (isSaveModel) => {
-    if (isSaveModel) {
-      if (savingPath !== "") return
-      const savePath = await onSaveScean("FL_scean")
-
-      console.log("this is the saving path", savePath)
-      setSavingPath(savePath)
-    } else {
-      setSavingPath("")
-    }
-  }
 
   // ---------- IPC: write to currentExecConfig buckets ----------
   useEffect(() => {
@@ -910,8 +928,6 @@ const NewServerLogsModal = ({ show, onHide, nodes, onSaveScean, setRunServer, co
         threshold: modelConfigs[0]?.data.internal.settings.Threshold || 0.5,
         optimizer: modelConfigs[0]?.data.internal.settings.optimizer || "SGD",
         learning_rate: Number(modelConfigs[0]?.data.internal.settings["learning rate"]) > 0 ? Number(modelConfigs[0]?.data.internal.settings["learning rate"]) : 0.01,
-        savingPath: savingPath + "/models",
-        saveOnRounds: strategyConfigs[0]?.data.internal.settings.saveOnRounds || 11,
         datasetConfig: datasetConfig
       },
       (json) => {
@@ -948,9 +964,29 @@ const NewServerLogsModal = ({ show, onHide, nodes, onSaveScean, setRunServer, co
   useEffect(() => {
     console.log("startRunningConfig", startRunningConfig, "currentExecConfig", currentExecConfig, "experimentConfig?.length", experimentConfig?.length)
     if (startRunningConfig && currentExecConfig < (experimentConfig?.length || 0)) {
+      const problem = transferLearningProblem(experimentConfig[currentExecConfig])
+      if (problem) {
+        // stop before the server and the clients are started
+        toast.error(`Config ${currentExecConfig + 1}: ${problem}`)
+        setStartRunningConfig(false)
+        return
+      }
       runServerWithMultipleConfigs(experimentConfig[currentExecConfig], currentExecConfig)
     }
   }, [startRunningConfig, currentExecConfig])
+
+  // real-world transfer learning starts from a model saved by the simulation (.medflmodel): it holds the features,
+  // their order and the scaler the clients must use
+  const transferLearningProblem = (conf) => {
+    const model = conf?.flModelNode
+    if (!model || model.modelType !== "nn" || model.activateTl !== "true") return null
+    const path = model.file?.path || ""
+    if (!path) return "transfer learning is on but no pretrained model is selected"
+    if (!path.toLowerCase().endsWith(".medflmodel")) return "transfer learning needs a model saved by the simulation (.medflmodel, Post-training > Save model)"
+    const target = conf?.mlStrategyNode?.targetColumn
+    if (target && Array.isArray(model.tlFeatures) && model.tlFeatures.includes(target)) return `the target column "${target}" is one of the pretrained model's features`
+    return null
+  }
 
   // DO NOT TOUCH the body of this function per your request (left identical)
   const runServerWithMultipleConfigs = (conf, index) => {
@@ -986,21 +1022,22 @@ const NewServerLogsModal = ({ show, onHide, nodes, onSaveScean, setRunServer, co
           threshold: conf.flModelNode.Threshold || 0.5,
           optimizer: conf.flModelNode.optimizer || "SGD",
           learning_rate: Number(conf.flModelNode["learning rate"]) > 0 ? Number(conf.flModelNode["learning rate"]) : 0.01,
-          savingPath: savingPath + "/models",
-          saveOnRounds: conf.flRunServerNode.saveOnRounds || 11,
 
           features: conf.mlStrategyNode.selectedColumns.join(","),
-          target: "label",
+          target: conf.mlStrategyNode.targetColumn || "label",
           val_fraction: conf.mlStrategyNode.validationFraction,
           test_fraction: conf.mlStrategyNode.testFraction,
           split_mode: conf.mlStrategyNode.splitMode,
-          id_col: "id",
+          id_col: conf.mlStrategyNode.idColumn ?? "id",
           client_fractions: conf.mlStrategyNode.perClientConfig || {},
           flShapNode: conf.flShapNode,
           // read by rw_holdout.py
-          flHoldoutNode: conf.flRwHoldoutNode
+          flHoldoutNode: conf.flRwHoldoutNode,
+          // read by rw_model_saving.py
+          ...modelSavingFields(index)
         },
         (json) => {
+          if (json?.saved_model?.error) toast.warn(`The final model of configuration ${index + 1} could not be saved: ${json.saved_model.error}`)
           console.log("------------------------------ ==== json", json)
           setFederatedShapResults((prev) => {
             const next = [...prev]
@@ -1049,24 +1086,22 @@ const NewServerLogsModal = ({ show, onHide, nodes, onSaveScean, setRunServer, co
 
           // Dataset schema
           features: conf.mlStrategyNode.selectedColumns.join(","),
-          target: "label",
+          target: conf.mlStrategyNode.targetColumn || "label",
 
           // Local client split config
           val_fraction: conf.mlStrategyNode.validationFraction,
           test_fraction: conf.mlStrategyNode.testFraction,
           split_mode: conf.mlStrategyNode.splitMode,
-          id_col: "id",
+          id_col: conf.mlStrategyNode.idColumn ?? "id",
           client_fractions: conf.mlStrategyNode.perClientConfig || {},
-
-          // Saving
-          savingPath: savingPath + "/models/xgboost",
-          saveOnRounds: conf.flRunServerNode.saveOnRounds || 1,
 
           // Optional threshold for binary classification
           threshold: conf.flModelNode.Threshold || 0.5 ,
           flShapNode: conf.flShapNode,
           // read by rw_holdout.py, the results are read from the server logs
-          flHoldoutNode: conf.flRwHoldoutNode
+          flHoldoutNode: conf.flRwHoldoutNode,
+          // read by rw_model_saving.py
+          ...modelSavingFields(index)
 
         },
         (json) => {
@@ -1093,7 +1128,8 @@ const NewServerLogsModal = ({ show, onHide, nodes, onSaveScean, setRunServer, co
                 DP: "none",
                 model_type: conf.flModelNode.modelType,
                 // the agent looks for this file in its data folder
-                holdout_file: conf.flRwHoldoutNode ? conf.flRwHoldoutNode.holdoutFileName || "holdout.csv" : ""
+                // none when only the threshold is optimized: the clients then send only their validation histograms
+                holdout_file: conf.flRwHoldoutNode && !conf.flRwHoldoutNode.thresholdOnly ? conf.flRwHoldoutNode.holdoutFileName || "holdout.csv" : ""
               },
               (json) => {
                 if (json?.error) {
@@ -1228,11 +1264,11 @@ const NewServerLogsModal = ({ show, onHide, nodes, onSaveScean, setRunServer, co
 
     const commonStrategyFields = {
       features: conf?.mlStrategyNode?.selectedColumns?.join(",") || "",
-      target: "label",
+      target: conf?.mlStrategyNode?.targetColumn || "label",
       val_fraction: conf?.mlStrategyNode?.validationFraction ?? 0.1,
       test_fraction: conf?.mlStrategyNode?.testFraction ?? 0.1,
       split_mode: conf?.mlStrategyNode?.splitMode || "global",
-      id_col: "id",
+      id_col: conf?.mlStrategyNode?.idColumn ?? "id",
       client_fractions: conf?.mlStrategyNode?.perClientConfig || {}
     }
 
@@ -1462,7 +1498,7 @@ const NewServerLogsModal = ({ show, onHide, nodes, onSaveScean, setRunServer, co
                             </Nav.Link>
                           </Nav.Item>
                           <Nav.Item>
-                            <Nav.Link eventKey="holdout" title="Federated holdout test">
+                            <Nav.Link eventKey="holdout" title="Federated holdout test / optimized threshold">
                               <FaClipboardCheck className="" size="22" />
                             </Nav.Link>
                           </Nav.Item>
@@ -1525,7 +1561,7 @@ const NewServerLogsModal = ({ show, onHide, nodes, onSaveScean, setRunServer, co
                             </div>
                           </Tab.Pane>
                           <Tab.Pane eventKey="holdout">
-                            <FederatedHoldoutResults result={federatedHoldoutResults[cfgIdx] || null} />
+                            <FederatedHoldoutResults result={federatedHoldoutResults[cfgIdx] || null} scroll={false} />
                           </Tab.Pane>
 
                           <Tab.Pane eventKey="third">

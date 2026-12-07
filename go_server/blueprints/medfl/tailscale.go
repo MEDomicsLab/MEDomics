@@ -32,6 +32,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"text/template"
@@ -301,6 +302,49 @@ type tsDevice struct {
 	Role string `json:"role"`
 	// this computer
 	IsSelf bool `json:"isSelf"`
+	// MEDfl sites (agent IDs) connected from this machine, matched by IP address
+	Agents []string `json:"agents"`
+}
+
+type unmatchedAgent struct {
+	ID      string `json:"id"`
+	Address string `json:"address"`
+}
+
+// attachAgents puts each connected MEDfl site (agent) on the machine it connected from, matched by IP address:
+// several sites can run on one machine. Agents connected from this computer (loopback) go on the server.
+// Returns the agents that match no machine.
+func attachAgents(devices []*tsDevice, server *tsDevice, agentAddrs map[string]string) []unmatchedAgent {
+	byIP := map[string]*tsDevice{}
+	for _, d := range devices {
+		d.Agents = []string{}
+		for _, a := range d.Addresses {
+			if ip := net.ParseIP(strings.SplitN(a, "/", 2)[0]); ip != nil {
+				byIP[ip.String()] = d
+			}
+		}
+	}
+	unmatched := []unmatchedAgent{}
+	for id, addr := range agentAddrs {
+		ip := net.ParseIP(addr)
+		var d *tsDevice
+		if ip != nil {
+			d = byIP[ip.String()]
+			if d == nil && ip.IsLoopback() {
+				d = server
+			}
+		}
+		if d != nil {
+			d.Agents = append(d.Agents, id)
+		} else {
+			unmatched = append(unmatched, unmatchedAgent{ID: id, Address: addr})
+		}
+	}
+	for _, d := range devices {
+		sort.Strings(d.Agents)
+	}
+	sort.Slice(unmatched, func(i, j int) bool { return unmatched[i].ID < unmatched[j].ID })
+	return unmatched
 }
 
 func hasTag(tags []string, tag string) bool {
@@ -464,12 +508,15 @@ func handleGetDevices(jsonConfig string, _ string) (string, error) {
 	if server != nil {
 		serverID = server.ID
 	}
+	unmatched := attachAgents(devices, server, wsHub.Addresses())
 	return toJSON(map[string]any{
 		"devices":           devices,
 		"server_id":         serverID,
 		"source":            source,
 		"client_tag":        clientTag,
 		"client_tag_in_use": clientTagInUse,
+		// connected sites whose address matches no machine of the tailnet
+		"unmatched_agents": unmatched,
 	})
 }
 

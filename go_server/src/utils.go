@@ -210,6 +210,8 @@ func StartPythonScripts(jsonParam string, filename string, id string) (string, e
 // It is used to transfer stdout and stderr to the terminal
 func copyOutput(r io.Reader, response *string) {
 	scanner := bufio.NewScanner(r)
+	// the default 64 KB line limit stops the reading on long lines (e.g. printed results), then "response-ready" is never seen
+	scanner.Buffer(make([]byte, 1024*1024), 64*1024*1024)
 
 	for scanner.Scan() {
 		lineText := scanner.Text()

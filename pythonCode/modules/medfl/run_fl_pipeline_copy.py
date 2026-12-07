@@ -86,6 +86,38 @@ json_params_dict, id_ = parse_arguments()
 VALIDATION_SPLIT_SEED = 42
 
 
+def as_bool(value, default):
+    """Boolean of a setting sent by the app (a bool, or a "true"/"false" string)."""
+    if value is None or value == "":
+        return default
+    if isinstance(value, str):
+        return value.strip().lower() not in ("false", "0", "no")
+    return bool(value)
+
+
+def post_training_settings(config):
+    """
+    Post-training options of a configuration (Post-training options of the scene):
+    (holdout settings or None, threshold optimization settings or None, keep the model, custom model name).
+    Configurations built before those options had the threshold and saving settings in the Holdout Test node:
+    they are still read from there.
+    """
+    holdout = config.get('flHoldoutNode') or None
+    saving = config.get('flModelSaving')
+    if saving is not None:
+        keep_model = as_bool(saving.get('saveModel'), True)
+        custom_name = saving.get('modelName')
+    else:
+        keep_model = holdout is None or as_bool(holdout.get('saveModel'), True)
+        custom_name = (holdout or {}).get('modelName')
+
+    threshold = config.get('flThresholdNode') or None
+    if threshold is None and holdout is not None and str(holdout.get('thresholdSource', '')).lower().startswith("optimized"):
+        threshold = {'thresholdCriterion': holdout.get('thresholdCriterion'),
+                     'targetSensitivity': holdout.get('targetSensitivity')}
+    return holdout, threshold, keep_model, str(custom_name or "").strip()
+
+
 def read_fraction(settings, key, default):
     """Reads a split fraction of the MasterDataset node: a number in [0, 1), the MEDfl default when not set."""
     value = settings.get(key)
@@ -155,8 +187,8 @@ class GoExecScriptRunPipelineFromMEDfl(GoExecutionScript):
         try:
             client_holdouts = [(client['name'], (client.get('holdout') or {}).get('path'))
                                for client in config['Network']['clients']]
-            # an optimized threshold was already chosen on the validation data and is in holdout['threshold']:
-            # the holdout test uses it as is (the clients send no validation data to optimize it again)
+            # an optimized threshold was already chosen on the learning set and is in holdout['threshold']:
+            # the holdout test uses it as is (the clients send no learning-set data to optimize it again)
             holdout_config = build_holdout_config({'flHoldoutNode': {**holdout, 'thresholdSource': 'Manual'}})
             holdout_results = evaluate_federated_holdout(saved_model['path'], client_holdouts, holdout_config)
             go_print(f"Federated holdout results: {(holdout_results.get('pooled') or {}).get('metrics')}")
@@ -165,18 +197,18 @@ class GoExecScriptRunPipelineFromMEDfl(GoExecutionScript):
             holdout_results = {"status": "failed", "error": str(e)}
         return {**holdout_results, "mode": "federated"}
 
-    def _optimize_threshold(self, index, holdout, saved_model, fl_dataset):
+    def _optimize_threshold(self, index, threshold_settings, saved_model, fl_dataset):
         """
-        Chooses the decision threshold on the training clients' validation data and stores it in the saved model.
+        Chooses the decision threshold on the training clients' learning set (train + validation + test) and stores it in the saved model.
         Returns the threshold selection, or {"error": ...}.
         """
         if not saved_model.get('path'):
             return {"error": "The final model could not be prepared: " + str(saved_model.get('error'))}
-        self.set_progress(label=f"Configuration : {index + 1}, Optimizing the threshold on the validation data", now=96)
+        self.set_progress(label=f"Configuration : {index + 1}, Optimizing the threshold on the learning set", now=96)
         try:
             selection = optimize_model_threshold(saved_model['path'], fl_dataset,
-                                                 holdout.get('thresholdCriterion') or "youden",
-                                                 holdout.get('targetSensitivity'))
+                                                 threshold_settings.get('thresholdCriterion') or "youden",
+                                                 threshold_settings.get('targetSensitivity'))
             set_package_threshold(saved_model['path'], selection)
             go_print(f"Optimized threshold ({selection['criterion_label']}): {selection['threshold']}")
             return selection
@@ -187,17 +219,22 @@ class GoExecScriptRunPipelineFromMEDfl(GoExecutionScript):
     def _finalize_model(self, json_config, config, index, train_clients, fl_setup, fl_dataset, task, save_function,
                         *model_args):
         """
-        Saves the final model and, when the configuration has a Holdout Test node, tests it on the holdout dataset.
-        Without a Holdout Test node the model is always saved. With one, the node decides whether it is kept
-        (when it is not, it is written to a temporary folder only for the test), and whether the threshold is
-        optimized on the validation data first (then it is stored in the saved model and used for the test).
-        Returns (saved_model, holdout_results), each a dict or None.
+        Runs the post-training options of a configuration on its final model:
+        - threshold optimization: the threshold is chosen on the learning set (train + validation + test) and stored in the model,
+        - holdout test: the model is tested on the holdout data, at the optimized threshold when the
+          threshold optimization is on, else at the threshold of the holdout settings,
+        - model saving: the model is kept in the models folder. When it is not, it is written to a temporary
+          folder only for the threshold optimization and the holdout test.
+        Returns (saved_model, holdout_results, threshold_results), each a dict or None. threshold_results is
+        the threshold selection when the threshold is optimized without a holdout test (with the holdout test,
+        it is in holdout_results["threshold_selection"]).
         """
-        holdout = config.get('flHoldoutNode') or None
-        keep_model = holdout is None or str(holdout.get('saveModel', True)).lower() != "false"
+        holdout, threshold_settings, keep_model, custom_name = post_training_settings(config)
+        if not keep_model and holdout is None and threshold_settings is None:
+            # nothing uses the final model
+            return None, None, None
         scene = json_config.get("sceneName") or "simulation"
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        custom_name = str((holdout or {}).get('modelName') or "").strip()
         if custom_name:
             several_configs = len(json_config.get('flConfig') or []) > 1
             name = f"{custom_name}_config{index + 1}" if several_configs else custom_name
@@ -207,7 +244,7 @@ class GoExecScriptRunPipelineFromMEDfl(GoExecutionScript):
         if keep_model:
             models_folder = json_config.get("modelsFolder")
             if not models_folder:
-                return {"skipped": "No models folder was given"}, None
+                return {"skipped": "No models folder was given"}, None, None
             # never overwrite a saved model: a reused custom name gets the date and time added
             if os.path.exists(os.path.join(models_folder, safe_file_name(name) + MODEL_PACKAGE_EXTENSION)):
                 name = f"{name}_{timestamp}"
@@ -220,13 +257,17 @@ class GoExecScriptRunPipelineFromMEDfl(GoExecutionScript):
             holdout_results = None
             federated = holdout is not None and str(holdout.get('mode', '')).lower() == "federated"
             threshold_selection = None
-            if holdout is not None and str(holdout.get('thresholdSource', '')).lower().startswith("optimized"):
-                threshold_selection = self._optimize_threshold(index, holdout, saved_model, fl_dataset)
-                holdout = {**holdout, 'threshold': threshold_selection.get('threshold')}
+            if threshold_settings is not None:
+                threshold_selection = self._optimize_threshold(index, threshold_settings, saved_model, fl_dataset)
+                if holdout is not None:
+                    # the holdout test uses the optimized threshold
+                    holdout = {**holdout, 'threshold': threshold_selection.get('threshold')}
 
-            if threshold_selection and threshold_selection.get('error'):
+            if holdout is None:
+                pass
+            elif threshold_selection and threshold_selection.get('error'):
                 # never fall back silently to another threshold
-                holdout_results = {"error": "The threshold could not be optimized on the validation data: "
+                holdout_results = {"error": "The threshold could not be optimized on the learning set: "
                                             + threshold_selection['error']}
                 if federated:
                     holdout_results.update({"mode": "federated", "status": "failed"})
@@ -235,7 +276,7 @@ class GoExecScriptRunPipelineFromMEDfl(GoExecutionScript):
             elif holdout is not None:
                 holdout_path = (holdout.get('file') or {}).get('path')
                 if not holdout_path:
-                    holdout_results = {"error": "No holdout dataset was selected in the Holdout Test node"}
+                    holdout_results = {"error": "No holdout dataset was selected in the holdout test (Post-training options)"}
                 elif not saved_model.get('path'):
                     holdout_results = {"error": "The final model could not be prepared for the holdout test: "
                                                 + str(saved_model.get('error'))}
@@ -250,7 +291,9 @@ class GoExecScriptRunPipelineFromMEDfl(GoExecutionScript):
                         holdout_results = {"error": str(e)}
             if holdout_results is not None and threshold_selection and not threshold_selection.get('error'):
                 holdout_results['threshold_selection'] = threshold_selection
-            return (saved_model if keep_model else None), holdout_results
+            # without the holdout test, the threshold selection (or its error) is a result of its own
+            threshold_results = threshold_selection if holdout is None else None
+            return (saved_model if keep_model else None), holdout_results, threshold_results
         finally:
             if not keep_model:
                 shutil.rmtree(models_folder, ignore_errors=True)
@@ -334,6 +377,8 @@ class GoExecScriptRunPipelineFromMEDfl(GoExecutionScript):
             self.set_progress(label=f"Configuration : {index +1 }, Creating The model", now=40)
 
             if str(config["flModelNode"].get("modelType", "nn")).lower() == "xgboost":
+                if config["Network"]["server"].get("activateDP") == "Activate":
+                    go_print("Differential privacy only applies to neural network models: this XGBoost model is trained without it.")
 
                 self.set_progress(
                     label=f"Configuration : {index + 1}, Preparing XGBoost simulation",
@@ -879,7 +924,7 @@ class GoExecScriptRunPipelineFromMEDfl(GoExecutionScript):
                             0.0,
                         )
 
-                saved_model, holdout_results = self._finalize_model(
+                saved_model, holdout_results, threshold_results = self._finalize_model(
                     json_config, config, index, train_clients, autoFl, fl_dataset, task, save_xgboost_model,
                     global_booster,
                     {
@@ -929,6 +974,7 @@ class GoExecScriptRunPipelineFromMEDfl(GoExecutionScript):
                     "federated_shap_result" : xgb_server.shap_results,
                     "saved_model": saved_model,
                     "holdout_results": holdout_results,
+                    "threshold_results": threshold_results,
                 }
 
                 global_results.append(results)
@@ -1114,18 +1160,40 @@ class GoExecScriptRunPipelineFromMEDfl(GoExecutionScript):
                     )
 
                             
+                # Differential privacy: epsilon / delta / max grad norm of the FL Server node, for the whole training
+                server_settings = config['Network']['server']
+                diff_privacy = server_settings.get('activateDP') == "Activate"
+                dp_kwargs = {}
+                if diff_privacy:
+                    from MEDfl.LearningManager.dp import DPConfig
+                    dp_kwargs["dp_config"] = DPConfig(
+                        epsilon=float(server_settings.get('epsilon', 5.0)),
+                        delta=float(server_settings.get('delta', 1e-5)),
+                        max_grad_norm=float(server_settings.get('maxGradNorm', 1.0)),
+                    )
+
+                # Local training epochs of each client per round (Model node); empty = 1 for older workflows
+                if config['flModelNode'].get('Local epochs') in (None, "", {}):
+                    local_epochs = 1
+                else:
+                    local_epochs = read_number('Local epochs', int)
+
                 server = FlowerServer(global_model,
                                     strategy=aggreg_algo,
                                     num_rounds=config['Network']['server']['nRounds'],
                                     num_clients=len(fl_dataset.trainloaders),
                                     fed_dataset=fl_dataset,
-                                    diff_privacy=True if config['Network'][
-                                        'server']['activateDP'] == "Activate" else False,
+                                    diff_privacy=diff_privacy,
                                     # You can change the resources alocated for each client based on your machine
 
-                                    client_resources = client_resources , 
-                                    shap_config=shap_config
+                                    client_resources = client_resources ,
+                                    shap_config=shap_config,
+                                    local_epochs=local_epochs,
+                                    **dp_kwargs
                                     )
+                if server.dp_report:
+                    go_print(f"Differential privacy: epsilon={server.dp_report['epsilon']}, delta={server.dp_report['delta']}, "
+                             f"noise multiplier={[round(c['noise_multiplier'], 3) for c in server.dp_report['clients']]}")
 
                 # Create the pipeline
                 self.set_progress(label=f"Configuration : {index +1 }, Creating The pipeline", now=65)
@@ -1274,7 +1342,7 @@ class GoExecScriptRunPipelineFromMEDfl(GoExecutionScript):
                 # ============================================================
 
                 # server.run() copied the final aggregated weights into server.global_model
-                saved_model, holdout_results = self._finalize_model(
+                saved_model, holdout_results, threshold_results = self._finalize_model(
                     json_config, config, index, train_clients, autoFl, fl_dataset, "binary", save_nn_model,
                     server.global_model.model,
                     {
@@ -1292,11 +1360,14 @@ class GoExecScriptRunPipelineFromMEDfl(GoExecutionScript):
 
                     "saved_model": saved_model,
                     "holdout_results": holdout_results,
+                    "threshold_results": threshold_results,
 
                     "round_results": round_results,
 
                     "test_results": report,
 
+                    # epsilon / delta / noise of each client and the budget spent after each round (None without DP)
+                    "differential_privacy": getattr(server, "dp_report", None),
                     "federated_shap_result":
                         server.federated_shap_result
                 }
@@ -1305,14 +1376,15 @@ class GoExecScriptRunPipelineFromMEDfl(GoExecutionScript):
                 global_results.append(results)
                 
 
-                print("= =========================  ==== those are the results " , results)
+                # keep this line short: the Go server cannot read a stdout line longer than its buffer
+                print(f"Configuration {index + 1} finished, result keys: {list(results.keys())}")
                 # =========================================
 
         for result in global_results:
             if not isinstance(result, dict):
                 raise ValueError("All entries in global_results must be dictionaries")
 
-        print(f'this is the global results =========================================> \n {global_results}')
+        print(f"All {len(global_results)} configuration(s) finished")
         self.set_progress(label="The results are ready !", now=99)
         time.sleep(1)
         self.results = { "stats" : {"results" : len(global_results)} , 

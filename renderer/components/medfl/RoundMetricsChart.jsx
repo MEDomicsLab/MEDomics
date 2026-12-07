@@ -1,6 +1,6 @@
-import React, { useMemo } from "react"
+import React, { useMemo, useState } from "react"
 import ReactECharts from "echarts-for-react"
-import { Alert } from "react-bootstrap"
+import { Alert, Form } from "react-bootstrap"
 
 const toFiniteNumber = (value) => {
   const numericValue = Number(value)
@@ -10,6 +10,22 @@ const toFiniteNumber = (value) => {
     : null
 }
 
+/**
+ * Axis bounds fitted to the data (with a margin), so that small changes between rounds are visible
+ * @param {number} lowerLimit the axis never goes below this value
+ * @param {number} upperLimit the axis never goes above this value (e.g. 1 for scores)
+ */
+const fittedBounds = (lowerLimit = 0, upperLimit = Infinity) => ({
+  min: ({ min, max }) => {
+    const margin = Math.max((max - min) * 0.2, Math.abs(max) * 0.01, 0.001)
+    return Math.max(lowerLimit, Number((min - margin).toFixed(4)))
+  },
+  max: ({ min, max }) => {
+    const margin = Math.max((max - min) * 0.2, Math.abs(max) * 0.01, 0.001)
+    return Math.min(upperLimit, Number((max + margin).toFixed(4)))
+  }
+})
+
 const RoundMetricsChart = ({
   roundResults = [],
   title = "Metrics over federated rounds",
@@ -18,6 +34,9 @@ const RoundMetricsChart = ({
   lossField,
   extraSeries = []
 }) => {
+  // fit the axes to the values (default) or show the full scale (scores from 0 to 1, loss from 0)
+  const [fitToData, setFitToData] = useState(true)
+
   const option = useMemo(() => {
     if (
       !Array.isArray(roundResults) ||
@@ -187,12 +206,11 @@ const RoundMetricsChart = ({
 
           name: "Score",
 
-          min: 0,
-          max: 1,
+          ...(fitToData ? fittedBounds(0, 1) : { min: 0, max: 1 }),
 
           axisLabel: {
             formatter: (value) =>
-              Number(value).toFixed(2)
+              Number(value).toFixed(fitToData ? 3 : 2)
           }
         },
 
@@ -203,7 +221,9 @@ const RoundMetricsChart = ({
 
           position: "right",
 
-          min: 0,
+          ...(fitToData ? fittedBounds(0) : { min: 0 }),
+
+          splitLine: { show: false },
 
           axisLabel: {
             formatter: (value) =>
@@ -220,7 +240,8 @@ const RoundMetricsChart = ({
     accuracyField,
     aucField,
     lossField,
-    extraSeries
+    extraSeries,
+    fitToData
   ])
 
   if (!option) {
@@ -235,15 +256,28 @@ const RoundMetricsChart = ({
   }
 
   return (
-    <ReactECharts
-      option={option}
-      style={{
-        height: "420px",
-        width: "100%"
-      }}
-      notMerge={true}
-      lazyUpdate={true}
-    />
+    <div>
+      <div className="d-flex justify-content-end">
+        <Form.Check
+          type="switch"
+          id={`fit-to-data-${title}`}
+          label="Zoom on the values"
+          title="On: the axes are fitted to the values, so small changes between rounds are visible. Off: full scale (scores from 0 to 1)."
+          checked={fitToData}
+          onChange={(event) => setFitToData(event.target.checked)}
+          className="small text-muted"
+        />
+      </div>
+      <ReactECharts
+        option={option}
+        style={{
+          height: "420px",
+          width: "100%"
+        }}
+        notMerge={true}
+        lazyUpdate={true}
+      />
+    </div>
   )
 }
 

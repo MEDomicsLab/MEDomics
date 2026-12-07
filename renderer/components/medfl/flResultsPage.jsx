@@ -4,11 +4,10 @@ import FlInput from "./flInput"
 import { DataTable } from "primereact/datatable"
 import { Column } from "@blueprintjs/table"
 import FlCompareResults from "./flCompareResults"
-import HoldoutResults from "./HoldoutResults"
+import HoldoutResults, { ThresholdOnlyResults } from "./HoldoutResults"
 import FederatedHoldoutResults from "./rw/FederatedHoldoutResults"
 import { loadFileFromPathSync } from "../../utilities/fileManagementUtils"
-import { Button } from "primereact/button"
-import { JsonView, allExpanded } from "react-json-view-lite"
+import ConfigDetails from "./ConfigDetails"
 
 export default function FLResultsPage({ url }) {
   // state
@@ -16,8 +15,6 @@ export default function FLResultsPage({ url }) {
   const [resultsType, setResultsType] = useState("Global results")
 
   const [flowResults, setFlowResults] = useState({})
-
-  const [showConfigDetails, setConfigDetails] = useState(true)
 
   const [globalflresults, setglobalflresults] = useState({
     confusionMatrix: [
@@ -264,11 +261,15 @@ export default function FLResultsPage({ url }) {
           <SelectButton
             value={resultsType}
             onChange={(e) => setResultsType(e.value)}
-            options={["Global results", "By node", "Compare results", ...(res?.holdout_results ? ["Holdout results"] : [])]}
+            options={["Global results", "By node", "Compare results", ...(res?.holdout_results ? ["Holdout results"] : []), ...(res?.threshold_results ? ["Optimized threshold"] : [])]}
           />
         </div>
 
-        {resultsType == "Holdout results" ? (
+        <ConfigDetails configs={flowResults?.configs} activeIndex={Number(activeConfig.split(" ")[1]) - 1} />
+
+        {resultsType == "Optimized threshold" ? (
+          <ThresholdOnlyResults selection={res?.threshold_results} />
+        ) : resultsType == "Holdout results" ? (
           res?.holdout_results?.mode === "federated" ? (
             <FederatedHoldoutResults result={res.holdout_results} />
           ) : (
@@ -342,27 +343,6 @@ export default function FLResultsPage({ url }) {
         )}
       </div>
 
-      <div className="mt-4">
-        <Button
-          icon={showConfigDetails ? "pi pi-angle-up" : "pi pi-angle-down"}
-          label="Show config details"
-          text
-          onClick={() => {
-            setConfigDetails(!showConfigDetails)
-          }}
-        ></Button>
-
-        {showConfigDetails ? (
-          <div>
-            {Object.keys(flowResults?.configs[Number(activeConfig.split(" ")[1]) - 1]).map((key) => (
-              <div key={key} style={{ border: "solid 0.5px grey", borderRadius: 5, margin: 5 }}>
-                <div style={{ borderRadius: "5px 5px 0 0", background: "#D7DBFA", padding: 5, fontWeight: 700, fontSize: 17 }}>{key}</div>
-                <JsonView data={flowResults?.configs[Number(activeConfig.split(" ")[1]) - 1][key]} shouldExpandNode={allExpanded} />
-              </div>
-            ))}
-          </div>
-        ) : null}
-      </div>
     </div>
   )
 }

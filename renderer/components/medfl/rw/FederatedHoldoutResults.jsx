@@ -36,7 +36,7 @@ const ExcludedClients = ({ title, clients, severity, describe }) =>
  */
 export default function FederatedHoldoutResults({ result , scroll = true}) {
   if (!result) {
-    return <Message severity="info" className="w-100 my-3" text="No holdout results yet. Add a Federated Holdout node to the configuration: the results arrive after the last round." />
+    return <Message severity="info" className="w-100 my-3" text="No holdout or threshold results yet. Activate the holdout test or the threshold optimization in the Post-training options: the results arrive after the last round." />
   }
 
   const excluded = (
@@ -52,20 +52,35 @@ export default function FederatedHoldoutResults({ result , scroll = true}) {
     </>
   )
 
-  // clients left out of the optimized threshold (no validation data, too few rows, or an error)
+  // clients left out of the optimized threshold (no learning-set data, too few rows, or an error)
   const selection = result.threshold_selection
   const validationExcluded = selection ? (
     <>
-      <ExcludedClients title="Clients without validation data for the threshold" clients={selection.missing_clients} severity="warn" describe={(client) => client.error || "no validation data"} />
+      <ExcludedClients title="Clients without learning-set data for the threshold" clients={selection.missing_clients} severity="warn" describe={(client) => client.error || "no learning-set data"} />
       <ExcludedClients
-        title={`Clients skipped for the threshold (fewer than ${result.minimum_samples} validation rows)`}
+        title={`Clients skipped for the threshold (fewer than ${result.minimum_samples} learning-set rows)`}
         clients={selection.skipped_clients}
         severity="warn"
         describe={(client) => `${client.rows} rows`}
       />
-      <ExcludedClients title="Clients whose validation data failed" clients={selection.failed_clients} severity="error" describe={(client) => client.error} />
+      <ExcludedClients title="Clients whose learning-set data failed" clients={selection.failed_clients} severity="error" describe={(client) => client.error} />
     </>
   ) : null
+
+  // threshold optimization without the holdout test: only the threshold selection
+  if (result.threshold_only) {
+    return (
+      <div className="my-3" style={scroll ? { maxHeight: "60vh", overflowY: "auto" } : {}}>
+        <div className="fw-bold mb-2 h2">Optimized threshold</div>
+        {result.status === "completed" && selection ? (
+          <ThresholdSelection selection={selection} holdoutPreserved={false} />
+        ) : (
+          <Message severity="error" className="w-100 mb-2" text={`The threshold optimization failed: ${result.error || result.status}`} />
+        )}
+        {validationExcluded}
+      </div>
+    )
+  }
 
   const excludedCount = (result.missing_clients?.length || 0) + (result.skipped_clients?.length || 0) + (result.failed_clients?.length || 0)
 

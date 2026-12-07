@@ -1,10 +1,11 @@
 """
-Chooses the decision threshold of a binary MEDfl simulation model on the training clients' validation data.
+Chooses the decision threshold of a binary MEDfl simulation model on the training clients' whole learning set.
 
-The validation sets are the ones MEDfl splits from each training client (FederatedDataset.valloaders). They never
-update the model, so choosing the threshold on them leaves the clients' test sets and the holdout untouched.
-A simulation has all the validation predictions in one process, so the threshold is chosen exactly on the pooled
-validation predictions.
+The learning set is the train, validation and test splits MEDfl makes for each training client
+(FederatedDataset.trainloaders, valloaders and testloaders). The holdout is never used, so it still gives an
+unbiased estimate at the chosen threshold; the learning-set metrics are optimistic, since the training rows were
+used to fit the model. A simulation has all the predictions in one process, so the threshold is chosen exactly on
+the pooled learning-set predictions.
 
 Criteria:
     youden              maximizes sensitivity + specificity - 1
@@ -29,24 +30,28 @@ def criterion_key(value):
     raise ValueError(f"Unknown threshold criterion '{value}' (expected one of: {', '.join(CRITERIA.values())})")
 
 
-def collect_validation_data(fl_dataset):
+# split name -> FederatedDataset attribute (one loader per training client)
+LEARNING_SET_LOADERS = {"train": "trainloaders", "validation": "valloaders", "test": "testloaders"}
+
+
+def collect_learning_set(fl_dataset):
     """
-    Returns (X, y, number of clients with validation rows) from the training clients' validation sets.
-    They are already preprocessed by MEDfl (imputed, scaled, binary targets mapped to 0/1).
+    Returns (X, y, number of clients with rows, rows per split) from the training clients' whole learning set
+    (train + validation + test splits). They are already preprocessed by MEDfl (imputed, scaled, binary targets
+    mapped to 0/1).
     """
-    X_parts, y_parts, clients = [], [], 0
-    for loader in fl_dataset.valloaders or []:
-        rows = 0
-        for X_batch, y_batch in loader:
-            X_parts.append(np.asarray(X_batch, dtype=np.float32))
-            y_parts.append(np.asarray(y_batch, dtype=float).reshape(-1))
-            rows += len(y_batch)
-        if rows:
-            clients += 1
-    if not clients:
-        raise ValueError("The training clients have no validation data: set a validation fraction above 0 "
-                         "in the MasterDataset node")
-    return np.concatenate(X_parts), np.concatenate(y_parts), clients
+    X_parts, y_parts, clients, splits = [], [], set(), {}
+    for split, attribute in LEARNING_SET_LOADERS.items():
+        splits[split] = 0
+        for client, loader in enumerate(getattr(fl_dataset, attribute, None) or []):
+            for X_batch, y_batch in loader:
+                X_parts.append(np.asarray(X_batch, dtype=np.float32))
+                y_parts.append(np.asarray(y_batch, dtype=float).reshape(-1))
+                splits[split] += len(y_batch)
+                clients.add(client)
+    if not X_parts:
+        raise ValueError("The training clients have no learning-set data")
+    return np.concatenate(X_parts), np.concatenate(y_parts), len(clients), splits
 
 
 def select_threshold(y_true, y_prob, criterion, target_sensitivity=None):
@@ -54,7 +59,7 @@ def select_threshold(y_true, y_prob, criterion, target_sensitivity=None):
     Chooses the threshold on (y_true, y_prob) and returns (threshold, description of the choice).
 
     A threshold between two consecutive distinct scores gives the same predictions anywhere in that interval:
-    the threshold is placed halfway, so it does not sit on a validation score.
+    the threshold is placed halfway, so it does not sit on a learning-set score.
     """
     y_true = np.asarray(y_true, dtype=float)
     y_prob = np.asarray(y_prob, dtype=float)
@@ -63,7 +68,7 @@ def select_threshold(y_true, y_prob, criterion, target_sensitivity=None):
     positives = int(y_true.sum())
     negatives = len(y_true) - positives
     if positives == 0 or negatives == 0:
-        raise ValueError(f"The validation data has a single class ({positives} positive, {negatives} negative): "
+        raise ValueError(f"The learning set has a single class ({positives} positive, {negatives} negative): "
                          f"the threshold cannot be optimized")
 
     # candidate k predicts positive the scores >= scores[k]
@@ -96,14 +101,16 @@ def select_threshold(y_true, y_prob, criterion, target_sensitivity=None):
     threshold = float(np.clip(threshold, MIN_THRESHOLD, MAX_THRESHOLD))
 
     # metrics at the threshold actually used
-    # the validation ROC curve, to show the chosen point on it
+    # the learning-set ROC curve, to show the chosen point on it
     metrics, confusion, roc = binary_metrics(y_true, y_prob, threshold)
     return threshold, {
         "criterion": criterion,
         "criterion_label": CRITERIA[criterion],
         "target_sensitivity": float(target_sensitivity) if criterion == "target_sensitivity" else None,
         "threshold": threshold,
-        "validation": {"rows": len(y_true), "positives": positives, "negatives": negatives},
+        "data": "learning_set",
+        "method": "exact, on the pooled learning-set (train + validation + test) predictions",
+        "learning_set": {"rows": len(y_true), "positives": positives, "negatives": negatives},
         "metrics": metrics,
         "confusion_matrix": confusion,
         "roc_curve": roc,
@@ -111,12 +118,13 @@ def select_threshold(y_true, y_prob, criterion, target_sensitivity=None):
 
 
 def optimize_model_threshold(model_path, fl_dataset, criterion, target_sensitivity=None):
-    """Chooses the threshold of a .medflmodel file on the pooled validation sets of the training clients."""
+    """Chooses the threshold of a .medflmodel file on the pooled learning sets of the training clients."""
     metadata, predict = load_model_package(model_path)
-    X, y, clients = collect_validation_data(fl_dataset)
+    X, y, clients, splits = collect_learning_set(fl_dataset)
     if X.shape[1] != len(metadata["features"]):
-        raise ValueError(f"The validation data has {X.shape[1]} features but the model was trained on "
+        raise ValueError(f"The learning set has {X.shape[1]} features but the model was trained on "
                          f"{len(metadata['features'])}")
     _, selection = select_threshold(y, predict(X), criterion_key(criterion), target_sensitivity)
-    selection["validation"]["clients"] = clients
+    selection["learning_set"]["clients"] = clients
+    selection["learning_set"]["splits"] = splits
     return selection

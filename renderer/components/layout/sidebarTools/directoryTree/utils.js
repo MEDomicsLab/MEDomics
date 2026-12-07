@@ -104,6 +104,45 @@ export function rename(globalData, workspacePath, item, newName) {
 }
 
 /**
+ * Copies a file on disk, in the same folder, with "_copy" added to its name (name_copy.ext, then name_copy_2.ext, ...).
+ * The workspace is then rescanned, which registers the new file in the database like any file added to the workspace.
+ * @param {Object} globalData - The global data
+ * @param {string} id - The ID of the `MEDDataObject` to copy
+ * @note - Files only. The copy is made from the file on disk: changes made in the app and not synced are not in the copy.
+ */
+export function makeACopy(globalData, id) {
+  const object = globalData[id]
+  const sourcePath = object?.path
+  if (!sourcePath || !fs.existsSync(sourcePath)) {
+    toast.error("Error: The file is not saved locally. Sync it first.")
+    return
+  }
+  if (fs.lstatSync(sourcePath).isDirectory()) {
+    toast.error("Error: Only files can be copied")
+    return
+  }
+  const folder = path.dirname(sourcePath)
+  const extension = path.extname(sourcePath)
+  const baseName = path.basename(sourcePath, extension)
+  let copyName = `${baseName}_copy${extension}`
+  let counter = 2
+  while (fs.existsSync(path.join(folder, copyName))) {
+    copyName = `${baseName}_copy_${counter}${extension}`
+    counter++
+  }
+  try {
+    // COPYFILE_EXCL: never overwrite an existing file
+    fs.copyFileSync(sourcePath, path.join(folder, copyName), fs.constants.COPYFILE_EXCL)
+  } catch (error) {
+    console.error("Failed to copy the file:", error)
+    toast.error("Error: Could not copy the file")
+    return
+  }
+  MEDDataObject.updateWorkspaceDataObject()
+  toast.success(`Copied as ${copyName}`)
+}
+
+/**
  * @description This function pastes a `MedDataObject` in the workspace.
  * @param {Dict} globalData - The global data
  * @param {string} copiedObjectId - The ID of the `MedDataObject` to paste

@@ -71,8 +71,9 @@ import NewServerLogsModal from "./rw/SeverLogsModal_copy.jsx"
 import RwNetworkNode from "./nodesTypes/flrwNetworkNode.jsx"
 import MedDataObject from "../workspace/medDataObject.js"
 import { overwriteMEDDataObjectContent } from "../mongoDB/mongoDBUtils.js"
-import FlShapNode from "./nodesTypes/flShapNode.jsx"
-import FlRwHoldoutNode, { DEFAULT_HOLDOUT_FILE } from "./nodesTypes/flRwHoldoutNode.jsx"
+import PostTrainingPanel from "./postTraining/PostTrainingPanel.jsx"
+import { DEFAULT_HOLDOUT_FILE, defaultPostTraining, migrateScene, validatePostTraining } from "./postTraining/postTraining"
+import { isMisplaced, markMisplacedNodes } from "./misplacedNodes"
 
 const staticNodesParams = nodesParams // represents static nodes parameters
 
@@ -143,6 +144,9 @@ const MedflrwWorkflow = ({ setWorkflowType, workflowType, mode = "fl" }) => {
   const [showNetworkCheckModal, setShowNetworkCheckModal] = useState(false) // showNetworkCheckModal is used to show the network check modal
   const [showClientsDatasetModal, setShowClientsDatasetModal] = useState(false) // showClientsDatasetModal is used to show the clients dataset modal
   const [isSaveModal, openSaveModal] = useState(false)
+
+  // SHAP, federated holdout test and threshold optimization, run after training (saved with the scene)
+  const [postTraining, setPostTraining] = useState(() => defaultPostTraining(true))
   const [scenName, setSceanName] = useState("")
   const [boxIntersections, setBoxIntersections] = useState({})
 
@@ -175,10 +179,7 @@ const MedflrwWorkflow = ({ setWorkflowType, workflowType, mode = "fl" }) => {
       boxNode: boxNode,
       analysisBoxNode: analysisBoxNode,
       mlStrategyNode: MlStrategyNode,
-      flrwNetworkNode: RwNetworkNode , 
-            flShapNode: FlShapNode,
-      flRwHoldoutNode: FlRwHoldoutNode,
-      
+      flrwNetworkNode: RwNetworkNode
     }),
     []
   )
@@ -230,35 +231,6 @@ const MedflrwWorkflow = ({ setWorkflowType, workflowType, mode = "fl" }) => {
         },
         "box-training"
       )
-      let explainabilityBox = createBoxNode(
-        { x: 1800, y: 250 },
-        {
-          nodeType: "boxNode",
-          name: "Explainability",
-          draggable: false,
-          selectable: true,
-          image: "",
-          size: { width: 500, height: 500 },
-          borderColor: "rgba(242, 175, 255, 0.8)",
-          selectedBorderColor: "rgb(234, 0, 255)"
-        },
-        "box-explainability"
-      )
-      // holds the Federated Holdout node (nodes are checked against the box named like their section)
-      let evaluationBox = createBoxNode(
-        { x: 1800, y: 800 },
-        {
-          nodeType: "boxNode",
-          name: "Evaluation",
-          draggable: false,
-          selectable: true,
-          image: "",
-          size: { width: 500, height: 400 },
-          borderColor: "rgba(150, 190, 230, 0.8)",
-          selectedBorderColor: "rgb(0, 102, 255)"
-        },
-        "box-evaluation"
-      )
       let analysisBox = createBoxNode(
         { x: 1500, y: 350 },
         {
@@ -274,7 +246,8 @@ const MedflrwWorkflow = ({ setWorkflowType, workflowType, mode = "fl" }) => {
         "box-analysis"
       )
       // const newBoxes = [initBox, trainBox, analysisBox]
-      const newBoxes = [initBox, trainBox, netBox, explainabilityBox, evaluationBox]
+      // SHAP and the holdout test are Post-training options now (no Explainability / Evaluation boxes)
+      const newBoxes = [initBox, trainBox, netBox]
       newBoxes.forEach((box) => {
         const exists = nodes.find((node) => node.name == box.name && (node.type == "boxNode" || node.type == "analysisBoxNode"))
         if (exists && exists.type === "analysisBoxNode" && !exists.data.setupParam) {
@@ -603,90 +576,154 @@ const MedflrwWorkflow = ({ setWorkflowType, workflowType, mode = "fl" }) => {
       }
     )
   }
-  useEffect(() => {
-    if (workflowType === "rwflNetwork") {
-      fetchTailnetDevices(port, pageId)
-        .then((json) => {
-          if (!json?.devices) return
-          createNetworkFromDevices(json.devices)
-          console.log("Tailscale devices loaded", json.devices)
-        })
-        .catch((err) => {
-          console.error(err)
-          toast.error("Failed to load the Tailscale network: " + err.message + " (see Scripts > Tailscale)")
-        })
-    }
-  }, [workflowType])
+  // ========== Network view: one node per connected MEDfl site, on the machine it runs on ==========
+  const [showIdleMachines, setShowIdleMachines] = useState(false) // also draw the tailnet machines without any MEDfl site
+  const [networkSummary, setNetworkSummary] = useState(null) // { sites, machines, idle, unmatched, error }
+  const networkSignature = useRef("")
+  const networkLoadId = useRef(0) // answers of an older load (or one made before leaving the view) are ignored
 
-  // an agent ID is the device hostname, or "<hostname>-<os>" by default (exact match: "client1" is not "client10")
-  const isAgentOfDevice = (hostname) => !!hostname && socketAgents.some((agent) => agent === hostname || agent.startsWith(hostname + "-"))
+  const isGeneratedNetworkNode = (node, subflowId) =>
+    node.data?.internal?.subflowId === subflowId && !!node.data?.device && ["flrwServerNode", "flClientNode"].includes(node.data?.internal?.type)
 
-  const createNetworkFromDevices = (devices) => {
-    // server: the tag:server machine, or else this computer; clients: the tag:medfl-client machines, or else all the others
+  // a machine is online when Tailscale says so (else: seen in the last 5 minutes)
+  const isMachineOnline = (device) => (typeof device.online === "boolean" ? device.online : Date.now() - new Date(device.lastSeen).getTime() < 5 * 60 * 1000)
+
+  const loadNetwork = (force = false) => {
+    const subflowId = groupNodeId.id
+    const loadId = networkLoadId.current
+    fetchTailnetDevices(port, pageId)
+      .then((json) => {
+        if (loadId !== networkLoadId.current || !json?.devices) return
+        buildNetwork(json, subflowId, force)
+      })
+      .catch((err) => {
+        if (loadId !== networkLoadId.current) return
+        console.error(err)
+        setNetworkSummary({ error: err.message })
+        if (force) toast.error("Failed to load the Tailscale network: " + err.message + " (see Scripts > Tailscale)")
+      })
+  }
+
+  const buildNetwork = (json, subflowId, force) => {
+    const devices = json.devices
     const server = findServerDevice(devices)
     if (!server) {
-      toast.error("No server found in the Tailscale network: connect this computer to the study tailnet (see Scripts > Tailscale)")
+      setNetworkSummary({ error: "No server found in the Tailscale network" })
+      if (force) toast.error("No server found in the Tailscale network: connect this computer to the study tailnet (see Scripts > Tailscale)")
       return
     }
-    const clients = findClientDevices(devices, server)
+    const machines = findClientDevices(devices, server)
+    // one entry per connected site, sorted by machine so the sites of a machine are side by side
+    const sites = []
+    ;[server, ...machines].forEach((device) => (device.agents || []).forEach((agent) => sites.push({ id: agent, device })))
+    ;(json.unmatched_agents || []).forEach((agent) =>
+      sites.push({
+        id: agent.id,
+        device: { id: `unknown-${agent.id}`, hostname: "unknown machine", os: "unknown", addresses: agent.address ? [agent.address] : [], online: true, lastSeen: new Date().toISOString() }
+      })
+    )
+    sites.sort((a, b) => (a.device.hostname || "").localeCompare(b.device.hostname || "") || a.id.localeCompare(b.id))
+    const idle = machines.filter((device) => !(device.agents || []).length)
 
-    const serverNode = {
-      id: `server-${server.id}`,
-      type: "flrwServerNode",
-      position: { x: 0, y: 100 + (clients.length - 1) * 50 },
+    setNetworkSummary({ sites: sites.length, machines: new Set(sites.map((site) => site.device.id)).size, idle: idle.length, unmatched: (json.unmatched_agents || []).length })
+
+    // rebuild only when something changed (keeps the nodes the user moved)
+    const signature = JSON.stringify({
+      subflowId,
+      server: [server.id, isMachineOnline(server)],
+      sites: sites.map((site) => [site.id, site.device.id]),
+      idle: showIdleMachines ? idle.map((device) => [device.id, isMachineOnline(device)]) : []
+    })
+    if (!force && signature === networkSignature.current) return
+    networkSignature.current = signature
+
+    // layout: the server on the left, the sites in a column (a gap between machines), the idle machines in a second column
+    const sitePositions = []
+    let y = 0
+    sites.forEach((site, i) => {
+      if (i > 0 && site.device.id !== sites[i - 1].device.id) y += 50
+      sitePositions.push(y)
+      y += 140
+    })
+    const columnHeight = Math.max(y - 140, 0)
+
+    const makeNode = (id, type, name, device, extra) => ({
+      id,
+      type,
+      position: extra.position,
+      hidden: false,
       data: {
-        setupParam: networkNodeSetupParam("flrwServerNode"),
+        setupParam: networkNodeSetupParam(type),
         internal: {
-          name: server.hostname,
-          type: "flrwServerNode",
-          subflowId: groupNodeId.id,
+          name,
+          type,
+          subflowId,
           settings: {},
           checkedOptions: [],
           code: "",
           hasWarning: { state: false },
-          img: "server.png"
+          img: type === "flrwServerNode" ? "server.png" : "node.png"
         },
         tooltipBy: "node",
-        device: server,
-        isOnWs: isAgentOfDevice(server.hostname)
+        device,
+        isOnWs: extra.isOnWs,
+        networkRole: extra.role, // "server", "site" or "machine" (see flow/node.jsx)
+        siteMachine: extra.siteMachine
       }
-    }
+    })
 
-    const clientNodes = clients.map((c, i) => ({
-      id: `client-${c.id}`,
-      type: "flClientNode",
-      position: { x: 400, y: 100 + i * 100 },
-      data: {
-        setupParam: networkNodeSetupParam("flClientNode"),
-        internal: {
-          name: c.hostname,
-          type: "flClientNode",
-          subflowId: groupNodeId.id,
-          settings: {},
-          checkedOptions: [],
-          code: "",
-          hasWarning: { state: false },
-          img: "node.png"
-        },
-        tooltipBy: "node",
-        device: c,
-        isOnWs: isAgentOfDevice(c.hostname)
-      }
-    }))
-
-    const newEdges = clients.map((c) => ({
-      id: `edge-server-${c.id}`,
-      source: `server-${server.id}`,
-      target: `client-${c.id}`,
-      sourceHandle: `0_server-${server.id}`,
-      targetHandle: `0_client-${c.id}`,
+    const serverNodeId = `${subflowId}-server-${server.id}`
+    const serverNode = makeNode(serverNodeId, "flrwServerNode", server.hostname, server, {
+      position: { x: 0, y: columnHeight / 2 },
+      isOnWs: isMachineOnline(server),
+      role: "server"
+    })
+    const siteNodes = sites.map((site, i) =>
+      makeNode(`${subflowId}-site-${site.id}`, "flClientNode", site.id, site.device, {
+        position: { x: 400, y: sitePositions[i] },
+        isOnWs: true,
+        role: "site",
+        siteMachine: site.device
+      })
+    )
+    const idleNodes = showIdleMachines
+      ? idle.map((device, i) =>
+          makeNode(`${subflowId}-machine-${device.id}`, "flClientNode", device.hostname, device, {
+            position: { x: 760, y: i * 140 },
+            isOnWs: false,
+            role: "machine"
+          })
+        )
+      : []
+    const newEdges = siteNodes.map((node) => ({
+      id: `edge-${node.id}`,
+      source: serverNodeId,
+      target: node.id,
+      sourceHandle: `0_${serverNodeId}`,
+      targetHandle: `0_${node.id}`,
       type: "default"
     }))
 
-    setEdges((prev) => prev.filter((edge) => !edge.id.startsWith("edge-server")))
-    setNodes((prev) => [...prev, serverNode, ...clientNodes])
-    setEdges((prev) => [...prev, ...newEdges])
+    // replace the nodes generated before in this network (also the per-machine nodes of older scenes)
+    setNodes((prev) => {
+      const removed = new Set(prev.filter((node) => isGeneratedNetworkNode(node, subflowId)).map((node) => node.id))
+      setEdges((prevEdges) => [...prevEdges.filter((edge) => !removed.has(edge.source) && !removed.has(edge.target)), ...newEdges])
+      return [...prev.filter((node) => !removed.has(node.id)), serverNode, ...siteNodes, ...idleNodes]
+    })
   }
+
+  // load the network when its view opens, then every 10 seconds while it is open (sites connect and disconnect)
+  useEffect(() => {
+    networkLoadId.current += 1 // leaving or changing the view cancels the loads in progress
+    if (workflowType !== "rwflNetwork" || groupNodeId.id === "MAIN") return
+    networkSignature.current = ""
+    loadNetwork(true)
+    const interval = setInterval(() => loadNetwork(false), 10000)
+    return () => {
+      clearInterval(interval)
+      networkLoadId.current += 1
+    }
+  }, [workflowType, groupNodeId.id, showIdleMachines])
 
   /**
    *
@@ -820,18 +857,14 @@ const MedflrwWorkflow = ({ setWorkflowType, workflowType, mode = "fl" }) => {
         }
       }
 
-      if (!node.data.setupParam.section) return
-      const boxNode = nodes.find((n) => n.id.startsWith("box-") && n.name.toLowerCase() === node.data.setupParam.section.toLowerCase())
-      if (!boxNode) return
-      const maxPosX = boxNode ? boxNode.position.x + boxNode.width - node.width : 1000 // Default max position if no box node found
-      const minPosX = boxNode ? boxNode.position.x + 60 : 0 // Default min position if no box node  (60 is side bar width)
-      const maxPosY = boxNode ? boxNode.position.y + boxNode.height - node.height : 1000 // Default max position if no box node found
-      const minPosY = boxNode ? boxNode.position.y : 0 // Default min position if no box node found
-      if (node.position.x < minPosX || node.position.x > maxPosX || node.position.y < minPosY || node.position.y > maxPosY) {
-        node.data.className = "misplaced"
-      } else {
-        node.data.className = ""
-      }
+      // red outline when the node leaves the box of its section (only a warning, the run is not blocked)
+      setNodes((nds) => {
+        const current = nds.find((n) => n.id === node.id)
+        if (!current) return nds
+        const wanted = isMisplaced({ ...current, position: node.position }, nds) ? "misplaced" : ""
+        if ((current.data?.className || "") === wanted) return nds
+        return nds.map((n) => (n.id === node.id ? { ...n, data: { ...n.data, className: wanted } } : n))
+      })
     },
     [nodes, intersections]
   )
@@ -864,11 +897,20 @@ const MedflrwWorkflow = ({ setWorkflowType, workflowType, mode = "fl" }) => {
    *
    * This function updates the workflow with the new scene
    */
-  const updateScene = (newScene) => {
-    console.log("Scene updating", newScene)
-    if (newScene) {
-      if (Object.keys(newScene).length > 0) {
+  const updateScene = (loadedScene) => {
+    console.log("Scene updating", loadedScene)
+    if (loadedScene) {
+      if (Object.keys(loadedScene).length > 0) {
+        // the former Federated SHAP / Federated Holdout nodes of older scenes become Post-training options
+        const { scene: newScene, postTraining: scenePostTraining, migrated, warnings } = migrateScene(loadedScene, true)
+        setPostTraining(scenePostTraining)
+        if (migrated) toast.info("The SHAP / Federated Holdout nodes of this scene were moved to the Post-training options (top right). Save the scene to keep this change.")
+        warnings.forEach((warning) => toast.warn(warning))
         Object.values(newScene.nodes).forEach((node) => {
+          // the boxes stay locked; the other nodes are draggable (older scenes saved draggable: false
+          // when the results pane was open, which made a node drag pan the whole canvas)
+          node.draggable = !node.id.startsWith("box-")
+          delete node.dragging
           if (!node.id.includes("opt")) {
             let subworkflowType = node.data.internal.subflowId != "MAIN" ? "rwflNetwork" : mode
             let setupParams = deepCopy(staticNodesParams[subworkflowType][node.data.internal.type])
@@ -881,7 +923,7 @@ const MedflrwWorkflow = ({ setWorkflowType, workflowType, mode = "fl" }) => {
         })
         const { x = 0, y = 0, zoom = 1 } = newScene.viewport
         setMLType(newScene.MLType)
-        setNodes(newScene.nodes || [])
+        setNodes(markMisplacedNodes(newScene.nodes || []))
         setEdges(newScene.edges || [])
         setViewport({ x, y, zoom })
         setIntersections(newScene.intersections || [])
@@ -1069,8 +1111,13 @@ const MedflrwWorkflow = ({ setWorkflowType, workflowType, mode = "fl" }) => {
    * execute the whole workflow
    */
   const onRun = useCallback(() => {
+    const postTrainingErrors = validatePostTraining(postTraining, true)
+    if (postTrainingErrors.length) {
+      postTrainingErrors.forEach((error) => toast.error(error))
+      return
+    }
     setServerRunning(true)
-  }, [reactFlowInstance, MLType, nodes, edges, intersections, configPath])
+  }, [reactFlowInstance, MLType, nodes, edges, intersections, configPath, postTraining])
 
   /**
    *
@@ -1100,8 +1147,13 @@ const MedflrwWorkflow = ({ setWorkflowType, workflowType, mode = "fl" }) => {
         console.log("flow debug", flow)
         flow.nodes.forEach((node) => {
           node.data.setupParam = null
+          // interaction state of the canvas, restored when the scene is loaded
+          delete node.draggable
+          delete node.dragging
+          delete node.selected
         })
         flow.intersections = intersections
+        flow.postTraining = postTraining
         if (configPath && configPath != "") {
           // 1. grab just “fileName.exe”
           const base = configPath.slice(configPath.lastIndexOf("/") + 1)
@@ -1139,7 +1191,7 @@ const MedflrwWorkflow = ({ setWorkflowType, workflowType, mode = "fl" }) => {
       }
     },
 
-    [reactFlowInstance, MLType, intersections]
+    [reactFlowInstance, MLType, intersections, postTraining]
   )
 
   /**
@@ -1151,6 +1203,7 @@ const MedflrwWorkflow = ({ setWorkflowType, workflowType, mode = "fl" }) => {
       setNodes([])
       setEdges([])
       setIntersections([])
+      setPostTraining(defaultPostTraining(true))
     }
   }, [])
 
@@ -1242,17 +1295,18 @@ const MedflrwWorkflow = ({ setWorkflowType, workflowType, mode = "fl" }) => {
         setRunServer={setRunServer}
         configs={getConfigs(treeData, 0)}
         datasetConfig={datasetConfiguration}
+        postTraining={postTraining}
       ></NewServerLogsModal>
 
       <ManageScriptsModal onHide={() => setShowScriptConfigs(false)} show={showScriptConfigs} />
-      {/* the network check also looks for the holdout file of the Federated Holdout node (holdout.csv by default) */}
+      {/* the network check also looks for the holdout file of the holdout test (Post-training options, holdout.csv by default) */}
       <NewtworkCheckModal
         onHide={() => setShowNetworkCheckModal(false)}
         show={showNetworkCheckModal}
         setNetworkChecked={setNetworkChecked}
         networkChecked={networkChecked}
-        holdoutFileName={nodes.find((node) => node.type === "flRwHoldoutNode")?.data?.internal?.settings?.holdoutFileName || DEFAULT_HOLDOUT_FILE}
-        holdoutRequired={nodes.some((node) => node.type === "flRwHoldoutNode")}
+        holdoutFileName={postTraining.holdout.settings.holdoutFileName || DEFAULT_HOLDOUT_FILE}
+        holdoutRequired={postTraining.holdout.enabled}
       />
       <ClientDatasetModal setDatasetConfiguration={setDatasetConfiguration} onHide={() => setShowClientsDatasetModal(false)} show={showClientsDatasetModal} clients={socketAgents} />
       <Modal show={isSaveModal} onHide={() => openSaveModal(false)}>
@@ -1315,6 +1369,36 @@ const MedflrwWorkflow = ({ setWorkflowType, workflowType, mode = "fl" }) => {
                   label={!networkChecked[groupNodeId.id] ? "Check Network" : "network checked"}
                   onClick={() => setShowNetworkCheckModal(!showNetworkCheckModal)}
                 />
+                <Button icon="pi pi-refresh" rounded outlined severity="secondary" tooltip="Refresh the network" tooltipOptions={{ position: "bottom" }} onClick={() => loadNetwork(true)} />
+                {networkSummary && (
+                  <div className="d-flex align-items-center gap-2 small text-muted bg-white rounded px-2" style={{ border: "1px solid #dee2e6" }}>
+                    {networkSummary.error ? (
+                      <span className="text-danger">{networkSummary.error}</span>
+                    ) : (
+                      <>
+                        <span>
+                          <strong>{networkSummary.sites}</strong> site{networkSummary.sites === 1 ? "" : "s"} connected on <strong>{networkSummary.machines}</strong> machine
+                          {networkSummary.machines === 1 ? "" : "s"}
+                        </span>
+                        {networkSummary.idle > 0 && (
+                          <>
+                            <span>·</span>
+                            <span>
+                              {networkSummary.idle} other machine{networkSummary.idle === 1 ? "" : "s"} without a MEDfl site
+                            </span>
+                            <Button
+                              label={showIdleMachines ? "Hide" : "Show"}
+                              link
+                              size="small"
+                              className="p-0"
+                              onClick={() => setShowIdleMachines(!showIdleMachines)}
+                            />
+                          </>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </>
@@ -1323,7 +1407,8 @@ const MedflrwWorkflow = ({ setWorkflowType, workflowType, mode = "fl" }) => {
         uiTopRight={
           <>
             {workflowType == mode && (
-              <>
+              <div className="d-flex gap-2 align-items-center">
+                <PostTrainingPanel value={postTraining} onChange={setPostTraining} realWorld />
                 {isServerRunning && (
                   <Button variant="success" onClick={onRun}>
                     Show results
@@ -1356,7 +1441,7 @@ const MedflrwWorkflow = ({ setWorkflowType, workflowType, mode = "fl" }) => {
                         ]
                   }
                 />
-              </>
+              </div>
             )}
             {workflowType == "rwflNetwork" && (
               <div className="d-flex gap-2">

@@ -128,10 +128,6 @@ export const ConfusionMatrix = ({ matrix }) => (
   </Table>
 )
 
-/**
- * How the decision threshold was chosen when the Holdout Test node optimizes it on the validation data
- * @param {Object} selection threshold_selection of the holdout results
- */
 const VALIDATION_METRICS = [
   { key: "sensitivity", label: "Sensitivity" },
   { key: "specificity", label: "Specificity" },
@@ -141,10 +137,21 @@ const VALIDATION_METRICS = [
 ]
 
 
-export const ThresholdSelection = ({ selection }) => {
+/**
+ * How the decision threshold was chosen by the threshold optimization (Post-training options): on the whole
+ * learning set (train + validation + test splits). Results saved before used the validation split only.
+ * @param {Object} selection threshold_selection of the holdout results, or threshold_results
+ * @param {boolean} holdoutPreserved show the "Holdout preserved" badge
+ */
+export const ThresholdSelection = ({ selection, holdoutPreserved = true }) => {
   if (!selection) return null
 
-  const { validation, metrics } = selection
+  const { metrics } = selection
+  // results saved before the learning set have the validation counts only
+  const learningSet = !!selection.learning_set
+  const validation = selection.learning_set || selection.validation || {}
+  const dataLabel = learningSet ? "Learning set" : "Validation"
+  const splits = selection.learning_set?.splits
 
   const hasTarget =
     selection.target_sensitivity !== null &&
@@ -172,18 +179,20 @@ export const ThresholdSelection = ({ selection }) => {
               </h6>
             </div>
             <p className="text-muted small mb-0">
-              Selected using federated validation data
+              {learningSet ? "Selected on the whole learning set (train + validation + test)" : "Selected using federated validation data"}
             </p>
           </div>
 
-          <Badge
-            bg="success-subtle"
-            text="success"
-            className="d-inline-flex align-items-center gap-1 px-2 py-2 fw-medium"
-          >
-            <Icon.ShieldCheck size={14} />
-            Holdout preserved
-          </Badge>
+          {holdoutPreserved && (
+            <Badge
+              bg="success-subtle"
+              text="success"
+              className="d-inline-flex align-items-center gap-1 px-2 py-2 fw-medium"
+            >
+              <Icon.ShieldCheck size={14} />
+              Holdout preserved
+            </Badge>
+          )}
         </div>
 
         {/* Threshold & selection details */}
@@ -231,7 +240,8 @@ export const ThresholdSelection = ({ selection }) => {
 
               <div className="border-top pt-3">
                 <div className="text-muted small mb-2">
-                  Validation dataset
+                  {learningSet ? "Learning set" : "Validation dataset"}
+                  {splits && ` (train ${Number(splits.train || 0).toLocaleString()} · validation ${Number(splits.validation || 0).toLocaleString()} · test ${Number(splits.test || 0).toLocaleString()} rows)`}
                 </div>
 
                 <div className="d-flex flex-wrap gap-4">
@@ -280,7 +290,7 @@ export const ThresholdSelection = ({ selection }) => {
         <div className="d-flex align-items-center justify-content-between mb-3">
           <div>
             <h6 className="fw-semibold mb-1">
-              Validation Performance
+              {dataLabel} Performance
             </h6>
             <p className="text-muted small mb-0">
               Metrics evaluated at the selected threshold
@@ -313,11 +323,11 @@ export const ThresholdSelection = ({ selection }) => {
         {/* Validation ROC curve with the chosen threshold */}
         {selection.roc_curve && (
           <div className="mt-4">
-            <h6 className="fw-semibold mb-1">Validation ROC Curve</h6>
+            <h6 className="fw-semibold mb-1">{dataLabel} ROC Curve</h6>
             <p className="text-muted small mb-2">
               {selection.resolution
-                ? "Built from the pooled validation score histograms (one point per bin edge). The marker is the selected threshold."
-                : "Built from the pooled validation predictions. The marker is the selected threshold."}
+                ? `Built from the pooled ${dataLabel.toLowerCase()} score histograms (one point per bin edge). The marker is the selected threshold.`
+                : `Built from the pooled ${dataLabel.toLowerCase()} predictions. The marker is the selected threshold.`}
             </p>
             <RocCurve
               roc={selection.roc_curve}
@@ -328,13 +338,23 @@ export const ThresholdSelection = ({ selection }) => {
           </div>
         )}
 
+        {learningSet && (
+          <div className="mt-3">
+            <Message
+              severity="info"
+              className="w-100 justify-content-start"
+              text="The learning set includes the training rows the model was fitted on: these metrics are optimistic. The holdout test, never used to choose the threshold, gives the unbiased estimate."
+            />
+          </div>
+        )}
+
         {/* Warning */}
         {isSmallSample && (
           <div className="mt-3">
             <Message
               severity="warn"
               className="w-100 justify-content-start"
-              text="Small validation dataset: the selected threshold may be sensitive to the data split."
+              text={`Small ${dataLabel.toLowerCase()} (${validation.rows} rows): the selected threshold may be sensitive to the data split.`}
             />
           </div>
         )}
@@ -345,7 +365,24 @@ export const ThresholdSelection = ({ selection }) => {
 
 
 /**
- * Results of the final federated model on the holdout dataset (Holdout Test node)
+ * Threshold optimization run without the holdout test (Post-training options of a simulation):
+ * the threshold chosen on the learning set (train + validation + test), stored in the saved model
+ * @param {Object} selection threshold_results of a configuration (the selection, or {error})
+ */
+export const ThresholdOnlyResults = ({ selection }) => {
+  if (!selection) return null
+  if (selection.error || selection.threshold === undefined) {
+    return <Message severity="error" className="w-100 my-3" text={`The threshold could not be optimized on the learning set: ${selection.error || "no threshold was returned"}`} />
+  }
+  return (
+    <div className="my-3">
+      <ThresholdSelection selection={selection} holdoutPreserved={false} />
+    </div>
+  )
+}
+
+/**
+ * Results of the final federated model on the holdout dataset (holdout test of the Post-training options)
  * @param {Object} holdout holdout_results of a configuration
  * @param {Array} testResults test_results of the same configuration (clients' internal test sets)
  * @param {Boolean} isXGBoost model type of the configuration
@@ -626,7 +663,7 @@ export default function HoldoutResults({
             <div className="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
               <div>
                 <div className="d-flex align-items-center gap-2 mb-1">
-                  <Icon.BarChart2
+                  <Icon.BarChartLine
                     size={18}
                     className="text-primary"
                   />
@@ -747,7 +784,7 @@ export default function HoldoutResults({
 
                   {thresholdDiffers && (
                     <div className="mt-2 text-warning-emphasis">
-                      <Icon.AlertTriangle
+                      <Icon.ExclamationTriangle
                         size={14}
                         className="me-1"
                       />

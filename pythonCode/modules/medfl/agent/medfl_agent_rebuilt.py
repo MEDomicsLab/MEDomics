@@ -48,7 +48,7 @@ LOG_FILE  = os.path.join(LOG_DIR, "client.log")
 AGENT_LOG = os.path.join(LOG_DIR, "agent.log")
 
 # Required MEDfl version (can be overridden by env)
-REQUIRED_MEDFL_VERSION = _setting("MEDFL_VERSION", "medfl_version", "2.0.10.dev10")
+REQUIRED_MEDFL_VERSION = _setting("MEDFL_VERSION", "medfl_version", "2.1.0.dev0")
 
 # Local holdout file for the federated holdout test (inside DATA_DIR)
 DEFAULT_HOLDOUT_FILE = "holdout.csv"

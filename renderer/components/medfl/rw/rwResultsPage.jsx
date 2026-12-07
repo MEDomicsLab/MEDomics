@@ -294,7 +294,7 @@ const RwResultsPage = ({ url }) => {
         )}
 
         {data.federatedHoldoutResults && (
-          <Tab eventKey="holdout" title="Holdout">
+          <Tab eventKey="holdout" title={data.federatedHoldoutResults.threshold_only ? "Optimized threshold" : "Holdout"}>
             <FederatedHoldoutResults result={data.federatedHoldoutResults}  scroll={false} />
           </Tab>
         )}

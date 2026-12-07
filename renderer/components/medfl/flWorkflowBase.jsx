@@ -13,6 +13,7 @@ import Col from "react-bootstrap/Col"
 import { Button } from "primereact/button"
 import { ErrorRequestContext } from "../generalPurpose/errorRequestContext"
 import { ButtonGroup } from "react-bootstrap"
+import { isMisplaced } from "./misplacedNodes"
 
 /**
  *
@@ -151,7 +152,7 @@ const FlWorflowBase = ({ workflowType = "fl", isGoodConnection, groupNodeHandlin
         node.data = {
           ...node.data
         }
-        node.draggable = !showResultsPane
+        node.draggable = node.id.startsWith("box-") ? false : !showResultsPane
         return node
       })
     )
@@ -205,9 +206,10 @@ const FlWorflowBase = ({ workflowType = "fl", isGoodConnection, groupNodeHandlin
       // check if the connection creates an infinite loop
       let isLoop = verificationForLoopHoles(params)
       let isMlStarategyConnected = verifyMlStrategyConnections(sourceNode, targetNode)
+      let isXgbSecondStrategy = verifyXgbStrategyConnections(sourceNode, targetNode)
       newConnectionCreated() // this is used to update the workflow when a connection is created
 
-      if (!alreadyExists && isValidConnection && !isLoop && !isMlStarategyConnected) {
+      if (!alreadyExists && isValidConnection && !isLoop && !isMlStarategyConnected && !isXgbSecondStrategy) {
         setEdges((eds) => addEdge(params, eds))
         customOnConnect && customOnConnect(params)
       } else {
@@ -218,6 +220,8 @@ const FlWorflowBase = ({ workflowType = "fl", isGoodConnection, groupNodeHandlin
           message = "It creates a loop"
         } else if (isMlStarategyConnected) {
           message = "ML Strategy node can only have one network as input"
+        } else if (isXgbSecondStrategy) {
+          message = "An XGBoost model can only be linked to one FL Strategy node (XGBoost ignores the aggregation algorithm)"
         }
         toast.error(`Connection refused: ${message}`, {
           position: "bottom-right",
@@ -271,6 +275,16 @@ const FlWorflowBase = ({ workflowType = "fl", isGoodConnection, groupNodeHandlin
    * This function is used to verify if the ml strategy node has the correct connections
    *
    */
+  /**
+   * XGBoost always aggregates by bagging, so linking it to several FL Strategy nodes only repeats the same run
+   * @returns {boolean} true if the connection would link an XGBoost model to a second FL Strategy node
+   */
+  const verifyXgbStrategyConnections = (sourceNode, targetNode) => {
+    if (sourceNode?.type !== "flModelNode" || targetNode?.type !== "flStrategyNode") return false
+    if (String(sourceNode.data?.internal?.settings?.modelType || "nn").toLowerCase() !== "xgboost") return false
+    return edges.some((edge) => edge.source === sourceNode.id && nodes.find((node) => node.id === edge.target)?.type === "flStrategyNode")
+  }
+
   const verifyMlStrategyConnections = (sourceNode, targetNode) => {
     let existingEdge = false
 
@@ -342,7 +356,7 @@ const FlWorflowBase = ({ workflowType = "fl", isGoodConnection, groupNodeHandlin
           newNode.draggable = !showResultsPane
           newNode = addSpecificToNode(newNode)
           // add the new node to the nodes array
-          setNodes((nds) => nds.concat(newNode))
+          setNodes((nds) => nds.concat(isMisplaced(newNode, nds) ? { ...newNode, data: { ...newNode.data, className: "misplaced" } } : newNode))
 
           console.log("new node created: ", node)
         } else {

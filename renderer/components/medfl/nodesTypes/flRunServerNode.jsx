@@ -18,8 +18,6 @@ export default function FlRunServerNode({ id, data }) {
   const [minEvaluateClients, setMinEvaluateClients] = useState(data.internal.settings.minEvaluateClients || 2)
   const [minAvailableClients, setMinAvailableClients] = useState(data.internal.settings.minAvailableClients || 2)
   const [strategy, setStrategy] = useState(data.internal.settings.strategy || "FedAvg")
-  const [isSaveModel, setIsSaveModel] = useState(data.internal.settings.isSaveModel || false)
-  const [saveOnRounds, setSaveRounds] = useState(data.internal.settings.saveOnRounds || 11 )
 
   useEffect(() => {
     data.internal.settings.strategy = strategy
@@ -30,15 +28,16 @@ export default function FlRunServerNode({ id, data }) {
     data.internal.settings.minFitClients = minFitClients
     data.internal.settings.minEvaluateClients = minEvaluateClients
     data.internal.settings.minAvailableClients = minAvailableClients
-    data.internal.settings.isSaveModel = isSaveModel
-    data.internal.settings.saveOnRounds = saveOnRounds
+    // saving the model is a Post-training option of the scene now: drop the former settings of older scenes
+    delete data.internal.settings.isSaveModel
+    delete data.internal.settings.saveOnRounds
 
     // Update the node
     updateNode({
       id: id,
       updatedData: data.internal
     })
-  }, [strategy, serverAddress, numRounds, fractionFit, fractionEvaluate, minFitClients, minEvaluateClients, minAvailableClients, isSaveModel, saveOnRounds])
+  }, [strategy, serverAddress, numRounds, fractionFit, fractionEvaluate, minFitClients, minEvaluateClients, minAvailableClients])
 
   return (
     <>
@@ -104,15 +103,6 @@ export default function FlRunServerNode({ id, data }) {
               setHasWarning={() => {}}
             />
             <FlInput name="Strategy" currentValue={strategy} onInputChange={(v) => setStrategy(v.value)} settingInfos={{ type: "string", tooltip: "e.g., FedAvg" }} setHasWarning={() => {}} />
-            <div className="form-check form-switch m-2 w-100 ">
-              <input className="form-check-input" type="checkbox" role="switch" id="flexSwitchCheckDefault" checked={isSaveModel} onChange={(e) => setIsSaveModel(e.target.checked)} />
-              <label className="form-check-label" for="flexSwitchCheckDefault">
-                Save model
-              </label>
-            </div>
-            {isSaveModel && (
-              <FlInput name="Save model every N rounds" currentValue={saveOnRounds} onInputChange={(v) => setSaveRounds(Number(v.value))} settingInfos={{ type: "int" }} setHasWarning={() => {}} />
-            )}
           </>
         }
         // node specific is the body of the node, so optional settings

@@ -109,42 +109,39 @@ const SettingsPage = ({ pageId = "settings", checkJupyterIsRunning, startJupyter
   }
 
   /**
-   * Check if the server is running every 5 seconds
+   * Get the bundled Python path and its installed packages (pip list, run once, not polled:
+   * the main process used to freeze when this ran every 5 seconds)
    */
-  useEffect(() => {
-    const interval = setInterval(() => {
-      // ipcRenderer.invoke("server-is-running").then((status) => {
-      //   setServerIsRunning(status)
-      //   console.log("server is running", status)
-      // })
-      checkServer()
-      checkMongoIsRunning()
-      getJupyterStatus()
-      ipcRenderer.invoke("getBundledPythonEnvironment").then((res) => {
-        console.log("Python embedded: ", res)
-
-        if (res !== null) {
-          ipcRenderer.invoke("getInstalledPythonPackages", res).then((pythonPackages) => {
-            // console.log("Installed Python Packages: ", pythonPackages)
-            setPythonEmbedded({ pythonEmbedded: res, pythonPackages: pythonPackages })
-          })
-        }
-      })
-    }, 5000)
-    return () => clearInterval(interval)
-  })
-
-  useEffect(() => {
+  const loadPythonInfo = () => {
     ipcRenderer.invoke("getBundledPythonEnvironment").then((res) => {
       console.log("Python embedded: ", res)
       if (res !== null) {
         ipcRenderer.invoke("getInstalledPythonPackages", res).then((pythonPackages) => {
-          // console.log("Installed Python Packages: ", pythonPackages)
           setPythonEmbedded({ pythonEmbedded: res, pythonPackages: pythonPackages })
         })
       }
     })
+  }
+
+  useEffect(() => {
+    loadPythonInfo()
   }, [])
+
+  const pythonFound = Boolean(pythonEmbedded.pythonEmbedded)
+
+  /**
+   * Check if the servers are running every 5 seconds.
+   * Python is checked again only while it is not found (e.g. during its installation).
+   */
+  useEffect(() => {
+    const interval = setInterval(() => {
+      checkServer()
+      checkMongoIsRunning()
+      getJupyterStatus()
+      if (!pythonFound) loadPythonInfo()
+    }, 5000)
+    return () => clearInterval(interval)
+  }, [port, pythonFound])
 
   const getJupyterStatus = async () => {
     console.log("Checking jupyter status")
@@ -396,8 +393,9 @@ const SettingsPage = ({ pageId = "settings", checkJupyterIsRunning, startJupyter
                       <Button
                         label={showPythonPackages ? "Hide Python Packages" : "Show Python Packages"}
                         onClick={() => {
+                          // reload the list when it is opened, so newly installed packages show up
+                          if (!showPythonPackages) loadPythonInfo()
                           setShowPythonPackages(!showPythonPackages)
-                          console.log(pythonEmbedded.pythonPackages)
                         }}
                       />
                     )}

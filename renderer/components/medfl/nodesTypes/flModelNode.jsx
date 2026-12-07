@@ -11,6 +11,10 @@ import { toast } from "react-toastify"
 import { WorkspaceContext } from "../../workspace/workspaceContext"
 
 import { PageInfosContext } from "../../mainPages/moduleBasics/pageInfosContext"
+import { FlowInfosContext } from "../../flow/context/flowInfosContext"
+
+// real-world transfer learning starts from a model saved by the simulation (it holds the features and the scaler)
+const SIMULATION_MODEL_EXTENSION = "medflmodel"
 
 const FlModelNode = ({ id, data }) => {
   const { port } = useContext(WorkspaceContext)
@@ -18,6 +22,8 @@ const FlModelNode = ({ id, data }) => {
 
   // context
   const { updateNode } = useContext(FlowFunctionsContext)
+  const { flowInfos } = useContext(FlowInfosContext)
+  const isRealWorld = String(flowInfos?.type || "").startsWith("rw")
 
   // states
   const [tlActivated, setTLActivation] = useState(data.internal.settings.activateTl || "false")
@@ -84,10 +90,17 @@ const FlModelNode = ({ id, data }) => {
     if (inputUpdate.name === "file") readPthModel(inputUpdate.value?.path)
   }
 
-  // Fill 'Number of layers' and 'Hidden size' from the pretrained state_dict
+  // Fill 'Number of layers' and 'Hidden size' from the pretrained state_dict (or the simulation .medflmodel)
   const readPthModel = (pthPath) => {
     if (!pthPath) {
       setPthInfo(null)
+      delete data.internal.settings.tlFeatures
+      delete data.internal.settings.tlTarget
+      updateNode({ id: id, updatedData: data.internal })
+      return
+    }
+    if (isRealWorld && !pthPath.toLowerCase().endsWith("." + SIMULATION_MODEL_EXTENSION)) {
+      setPthInfo({ error: "Choose a model saved by the simulation (.medflmodel, Post-training > Save model)" })
       return
     }
     requestBackend(
@@ -103,6 +116,14 @@ const FlModelNode = ({ id, data }) => {
         setAutofillCount((count) => count + 1)
         data.internal.settings["Number of layers"] = json.data.num_layers
         data.internal.settings["Hidden size"] = json.data.hidden_size
+        // the features of the pretrained model replace the selected columns (checked by the ML Strategy node)
+        if (json.data.package) {
+          data.internal.settings.tlFeatures = json.data.features
+          data.internal.settings.tlTarget = json.data.target
+        } else {
+          delete data.internal.settings.tlFeatures
+          delete data.internal.settings.tlTarget
+        }
         updateNode({
           id: id,
           updatedData: data.internal
@@ -126,6 +147,10 @@ const FlModelNode = ({ id, data }) => {
       updatedData: data.internal
     })
   }
+
+  useEffect(() => {
+    if (data.internal.settings.activateTl === "true" && data.internal.settings.file?.path) readPthModel(data.internal.settings.file.path)
+  }, [])
 
   useEffect(() => {
      data.internal.settings.modelType = "nn"
@@ -295,17 +320,26 @@ const FlModelNode = ({ id, data }) => {
                       name="file"
                       settingInfos={{
                         type: "data-input",
-                        tooltip: "<p>Specify the pretrained model file (a PyTorch state_dict saved with torch.save(model.state_dict(), path))</p>"
+                        tooltip: isRealWorld
+                          ? "<p>Specify a model saved by the simulation (.medflmodel, Post-training &gt; Save model). The clients use its features, its network and its scaler.</p>"
+                          : "<p>Specify the pretrained model file (a PyTorch state_dict saved with torch.save(model.state_dict(), path))</p>"
                       }}
                       currentValue={data.internal.settings.file && data.internal.settings.file.id}
                       onInputChange={onFilesChange}
                       setHasWarning={() => {}}
-                      acceptedExtensions={["pth", "pt"]}
+                      acceptedExtensions={isRealWorld ? [SIMULATION_MODEL_EXTENSION] : ["pth", "pt"]}
                     />
 
                     {pthInfo?.error && <Message severity="error" text={pthInfo.error} />}
                     {pthInfo && !pthInfo.error && (
-                      <Message severity="info" text={`Architecture read from the file (${pthInfo.input_size} input features)`} />
+                      <Message
+                        severity="info"
+                        text={
+                          pthInfo.package
+                            ? `Simulation model: predicts "${pthInfo.target}", ${pthInfo.input_size} features, ${pthInfo.num_layers} × ${pthInfo.hidden_size} hidden layers`
+                            : `Architecture read from the file (${pthInfo.input_size} input features)`
+                        }
+                      />
                     )}
 
                     <FlInput
@@ -480,6 +514,17 @@ const FlModelNode = ({ id, data }) => {
                             tooltip: "<p>Learning rate of the optimizer</p>"
                           }}
                           currentValue={data.internal.settings["learning rate"] || {}}
+                          onInputChange={onModelInputChange}
+                          setHasWarning={() => {}}
+                        />
+
+                        <FlInput
+                          name="Local epochs"
+                          settingInfos={{
+                            type: "int",
+                            tooltip: "<p>Local training epochs for each client in each round</p>"
+                          }}
+                          currentValue={data.internal.settings["Local epochs"] || {}}
                           onInputChange={onModelInputChange}
                           setHasWarning={() => {}}
                         />

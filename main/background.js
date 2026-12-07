@@ -9,7 +9,7 @@ import { runServer, findAvailablePort } from "./utils/server"
 import { setWorkingDirectory, getRecentWorkspacesOptions, loadWorkspaces, createMedomicsDirectory, updateWorkspace, createWorkingDirectory } from "./utils/workspace"
 import {
   getBundledPythonEnvironment,
-  getInstalledPythonPackages,
+  getInstalledPythonPackagesAsync,
   installPythonPackage,
   installBundledPythonExecutable,
   checkPythonRequirements,
@@ -819,7 +819,6 @@ ipcMain.handle("medfl-save-text-file", async (_event, { defaultName, content }) 
   } else {
     const port = process.argv[2]
     await mainWindow.loadURL(`http://localhost:${port}/`)
-    mainWindow.webContents.openDevTools()
   }
 
   splashScreen?.destroy()
@@ -834,7 +833,7 @@ ipcMain.handle("request", async (_, axios_request) => {
 
 // Python environment handling
 ipcMain.handle("getInstalledPythonPackages", async (event, pythonPath) => {
-  return getInstalledPythonPackages(pythonPath)
+  return getInstalledPythonPackagesAsync(pythonPath)
 })
 
 ipcMain.handle("installMongoDB", async (event) => {

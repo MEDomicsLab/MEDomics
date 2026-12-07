@@ -37,7 +37,8 @@ import RoundMetricsChart, { TreeGrowthChart } from "./RoundMetricsChart"
 
 import XGBoostFeatureImportance from "./FeatureImportanceChart"
 import FederatedShapResults from "./ShapResults"
-import HoldoutResults from "./HoldoutResults"
+import HoldoutResults, { ThresholdOnlyResults } from "./HoldoutResults"
+import ConfigDetails from "./ConfigDetails"
 import FederatedHoldoutResults from "./rw/FederatedHoldoutResults"
 
 const EMPTY_CONFUSION_MATRIX = [
@@ -344,10 +345,15 @@ const XGBoostResults = ({ result }) => {
         {result?.holdout_results ? (
           <Tab eventKey="holdout" title="Holdout results">
             {result.holdout_results.mode === "federated" ? (
-              <FederatedHoldoutResults result={result.holdout_results} />
+              <FederatedHoldoutResults result={result.holdout_results}   />
             ) : (
               <HoldoutResults holdout={result.holdout_results} testResults={result?.test_results || []} isXGBoost />
             )}
+          </Tab>
+        ) : null}
+        {result?.threshold_results ? (
+          <Tab eventKey="threshold" title="Optimized threshold">
+            <ThresholdOnlyResults selection={result.threshold_results} />
           </Tab>
         ) : null}
       </Tabs>
@@ -1132,11 +1138,14 @@ export default function FlResultsPane() {
                 "By node",
                 "Compare results",
                 ...(res?.federated_shap_result ? ["Shap results"] : []),
-                ...(res?.holdout_results ? ["Holdout results"] : [])
+                ...(res?.holdout_results ? ["Holdout results"] : []),
+                ...(res?.threshold_results ? ["Optimized threshold"] : [])
               ]}
             />
           ) : null}
         </div>
+
+        <ConfigDetails configs={flPipelineConfigs} activeIndex={Number(activeConfig.split(" ")[1]) - 1} />
 
         {isXGBoost ? (
           <XGBoostResults result={res} />
@@ -1150,6 +1159,8 @@ export default function FlResultsPane() {
           ) : (
             <HoldoutResults holdout={res?.holdout_results} testResults={res?.test_results || []} />
           )
+        ) : resultsType === "Optimized threshold" ? (
+          <ThresholdOnlyResults selection={res?.threshold_results} />
         ) : resultsType === "Shap results" ? (
           <div className="my-3">
             <FederatedShapResults results={res?.federated_shap_result} />

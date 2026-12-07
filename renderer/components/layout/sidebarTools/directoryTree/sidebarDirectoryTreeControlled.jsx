@@ -1,6 +1,6 @@
 /* eslint-disable no-undef */
 import { useContext, useRef, useState, useEffect } from "react"
-import { Trash, BoxArrowUpRight, Eraser, FolderPlus, ArrowClockwise, EyeFill, EyeSlashFill, ArrowRepeat, ChevronBarExpand, ChevronBarContract } from "react-bootstrap-icons"
+import { Trash, BoxArrowUpRight, Eraser, Files, FolderPlus, ArrowClockwise, EyeFill, EyeSlashFill, ArrowRepeat, ChevronBarExpand, ChevronBarContract } from "react-bootstrap-icons"
 import { FiFolder } from "react-icons/fi"
 import { Accordion, Stack } from "react-bootstrap"
 import { ControlledTreeEnvironment, Tree } from "react-complex-tree"
@@ -11,7 +11,7 @@ import { useContextMenu, Menu, Item, Submenu } from "react-contexify"
 import renderItem from "./renderItem"
 import { Tooltip } from "primereact/tooltip"
 import { WorkspaceContext } from "../../../workspace/workspaceContext"
-import { rename, onPaste, onDeleteSequentially, onDrop, createFolder, fromJSONtoTree, evaluateIfTargetIsAChild } from "./utils"
+import { rename, makeACopy, onPaste, onDeleteSequentially, onDrop, createFolder, fromJSONtoTree, evaluateIfTargetIsAChild } from "./utils"
 import { MEDDataObject } from "../../../workspace/NewMedDataObject"
 import { PiImage, PiNotebook, PiPen } from "react-icons/pi"
 import fs from "fs"  
@@ -251,6 +251,9 @@ const SidebarDirectoryTreeControlled = ({ setExternalSelectedItems, setExternalD
           break
         case "rename":
           onRename(props.index)
+          break
+        case "makeCopy":
+          makeACopy(globalData, props.index)
           break
         case "delete":
           onDeleteSequentially(globalData, workspace.workingDirectory.path, setIsDialogShowing, [props.index])
@@ -619,6 +622,10 @@ const SidebarDirectoryTreeControlled = ({ setExternalSelectedItems, setExternalD
             <Eraser size={"1rem"} className="context-menu-icon" />
             Rename
           </Item>
+          <Item id="makeCopy" onClick={handleContextMenuAction}>
+            <Files size={"1rem"} className="context-menu-icon" />
+            Make a copy
+          </Item>
           <Item id="delete" onClick={handleContextMenuAction}>
             <Trash size={"1rem"} className="context-menu-icon" />
             Delete
@@ -660,6 +667,10 @@ const SidebarDirectoryTreeControlled = ({ setExternalSelectedItems, setExternalD
             <Eraser size={"1rem"} className="context-menu-icon" />
             Rename
           </Item>
+          <Item id="makeCopy" onClick={handleContextMenuAction}>
+            <Files size={"1rem"} className="context-menu-icon" />
+            Make a copy
+          </Item>
           <Item id="delete" onClick={handleContextMenuAction}>
             <Trash size={"1rem"} className="context-menu-icon" />
             Delete
@@ -695,6 +706,10 @@ const SidebarDirectoryTreeControlled = ({ setExternalSelectedItems, setExternalD
           <Item id="rename" onClick={handleContextMenuAction}>
             <Eraser size={"1rem"} className="context-menu-icon" />
             Rename
+          </Item>
+          <Item id="makeCopy" onClick={handleContextMenuAction}>
+            <Files size={"1rem"} className="context-menu-icon" />
+            Make a copy
           </Item>
           <Item id="delete" onClick={handleContextMenuAction}>
             <Trash size={"1rem"} className="context-menu-icon" />
@@ -769,6 +784,10 @@ const SidebarDirectoryTreeControlled = ({ setExternalSelectedItems, setExternalD
             <Eraser size={"1rem"} className="context-menu-icon" />
             Rename
           </Item>
+          <Item id="makeCopy" onClick={handleContextMenuAction}>
+            <Files size={"1rem"} className="context-menu-icon" />
+            Make a copy
+          </Item>
           <Item id="delete" onClick={handleContextMenuAction}>
             <Trash size={"1rem"} className="context-menu-icon" />
             Delete
@@ -815,6 +834,10 @@ const SidebarDirectoryTreeControlled = ({ setExternalSelectedItems, setExternalD
             <Eraser size={"1rem"} className="context-menu-icon" />
             Rename
           </Item>
+          <Item id="makeCopy" onClick={handleContextMenuAction}>
+            <Files size={"1rem"} className="context-menu-icon" />
+            Make a copy
+          </Item>
           <Item id="delete" onClick={handleContextMenuAction}>
             <Trash size={"1rem"} className="context-menu-icon" />
             Delete
@@ -852,6 +875,10 @@ const SidebarDirectoryTreeControlled = ({ setExternalSelectedItems, setExternalD
             <Eraser size={"1rem"} className="context-menu-icon" />
             Rename
           </Item>
+          <Item id="makeCopy" onClick={handleContextMenuAction}>
+            <Files size={"1rem"} className="context-menu-icon" />
+            Make a copy
+          </Item>
           <Item id="delete" onClick={handleContextMenuAction}>
             <Trash size={"1rem"} className="context-menu-icon" />
             Delete
@@ -887,6 +914,10 @@ const SidebarDirectoryTreeControlled = ({ setExternalSelectedItems, setExternalD
           <Item id="rename" onClick={handleContextMenuAction}>
             <Eraser size={"1rem"} className="context-menu-icon" />
             Rename
+          </Item>
+          <Item id="makeCopy" onClick={handleContextMenuAction}>
+            <Files size={"1rem"} className="context-menu-icon" />
+            Make a copy
           </Item>
           <Item id="delete" onClick={handleContextMenuAction}>
             <Trash size={"1rem"} className="context-menu-icon" />
@@ -924,6 +955,10 @@ const SidebarDirectoryTreeControlled = ({ setExternalSelectedItems, setExternalD
           <Item id="rename" onClick={handleContextMenuAction}>
             <Eraser size={"1rem"} className="context-menu-icon" />
             Rename
+          </Item>
+          <Item id="makeCopy" onClick={handleContextMenuAction}>
+            <Files size={"1rem"} className="context-menu-icon" />
+            Make a copy
           </Item>
           <Item id="delete" onClick={handleContextMenuAction}>
             <Trash size={"1rem"} className="context-menu-icon" />
@@ -967,6 +1002,10 @@ const SidebarDirectoryTreeControlled = ({ setExternalSelectedItems, setExternalD
             <Eraser size={"1rem"} className="context-menu-icon" />
             Rename
           </Item>
+          <Item id="makeCopy" onClick={handleContextMenuAction}>
+            <Files size={"1rem"} className="context-menu-icon" />
+            Make a copy
+          </Item>
           <Item id="delete" onClick={handleContextMenuAction}>
             <Trash size={"1rem"} className="context-menu-icon" />
             Delete
@@ -989,6 +1028,10 @@ const SidebarDirectoryTreeControlled = ({ setExternalSelectedItems, setExternalD
           <Item id="rename" onClick={handleContextMenuAction}>
             <Eraser size={"1rem"} className="context-menu-icon" />
             Rename
+          </Item>
+          <Item id="makeCopy" onClick={handleContextMenuAction}>
+            <Files size={"1rem"} className="context-menu-icon" />
+            Make a copy
           </Item>
           <Item id="delete" onClick={handleContextMenuAction}>
             <Trash size={"1rem"} className="context-menu-icon" />

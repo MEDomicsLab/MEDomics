@@ -10,6 +10,26 @@ import { requestBackend } from "../../../utilities/requests"
 import { WorkspaceContext } from "../../workspace/workspaceContext"
 import { PageInfosContext } from "../../mainPages/moduleBasics/pageInfosContext"
 import { FaCheckCircle, FaTimesCircle } from "react-icons/fa"
+import { useStore } from "reactflow"
+
+// columns are stored as names in the settings and handled as { label, name } by the column selector
+const toColumnOption = (column) => (typeof column === "string" ? { label: column, name: column } : { label: column?.label ?? column?.name, name: column?.name ?? column?.label })
+const columnName = (column) => (typeof column === "string" ? column : column?.name)
+
+// default target / id column: the conventional name when the clients have it
+const defaultColumn = (columns, conventionalName) => (columns.some((column) => columnName(column) === conventionalName) ? conventionalName : "")
+
+const NO_ID_COLUMN = "(none)"
+
+// features of the pretrained simulation model when the Model node uses transfer learning (JSON, "" otherwise):
+// a string so this node only re-renders when they change
+const transferFeaturesSelector = (state) => {
+  const model = Array.from(state.nodeInternals.values()).find(
+    (node) => node.type === "flModelNode" && node.data?.internal?.settings?.activateTl === "true" && node.data?.internal?.settings?.modelType !== "xgboost"
+  )
+  const features = model?.data?.internal?.settings?.tlFeatures
+  return Array.isArray(features) && features.length ? JSON.stringify(features) : ""
+}
 
 export default function MlStrategyNode({ id, data }) {
   const { port } = useContext(WorkspaceContext)
@@ -20,7 +40,7 @@ export default function MlStrategyNode({ id, data }) {
 
   console.log("MlStrategyNode render", { id, data, columnsIntersectionFromNetworkCheck })
 
-  const [selectedColumns, setSelectedColumns] = useState(data.internal?.settings?.selectedColumns || [])
+  const [selectedColumns, setSelectedColumns] = useState((data.internal?.settings?.selectedColumns || []).map(toColumnOption))
   const [validationFraction, setValidationFraction] = useState(data.internal?.settings?.validationFraction || 0.1)
   const [testFraction, setTestFraction] = useState(data.internal?.settings?.testFraction || 0.1)
 
@@ -28,19 +48,45 @@ export default function MlStrategyNode({ id, data }) {
 
   const [splitMode, setSplitMode] = useState(data.internal?.settings?.splitMode || "global")
 
+  const availableColumns = data.internal.settings.intersectionColumns || []
+  // the target and id columns are sent to the clients (they were always "label" and "id" before)
+  const [targetColumn, setTargetColumn] = useState(data.internal?.settings?.targetColumn ?? defaultColumn(availableColumns, "label"))
+  const [idColumn, setIdColumn] = useState(data.internal?.settings?.idColumn ?? defaultColumn(availableColumns, "id"))
+
+  // the id column is only used to split by test ids (per client)
+  const usesTestIds = (configs = data.internal.settings.perClientConfig, mode = splitMode) => mode === "per_client" && Object.values(configs || {}).some((config) => config?.byIDS)
+  // columns that are not features: the target, and the id column when it is used
+  const isExcludedColumn = (name, target = targetColumn, idCol = idColumn, testIds = usesTestIds()) => name === target || (testIds && !!idCol && name === idCol)
+  const featureChoices = availableColumns.filter((column) => !isExcludedColumn(columnName(column)))
+
+  // transfer learning: the pretrained model's features replace the selected columns
+  const transferFeaturesJson = useStore(transferFeaturesSelector)
+  const transferFeatures = transferFeaturesJson ? JSON.parse(transferFeaturesJson) : null
+  const transferMissing = transferFeatures && availableColumns.length ? transferFeatures.filter((feature) => !availableColumns.some((column) => columnName(column) === feature)) : []
+  const transferTargetIsFeature = Boolean(transferFeatures && targetColumn && transferFeatures.includes(targetColumn))
+  const removeFromFeatures = (name) => name && setSelectedColumns((columns) => columns.filter((column) => column.name !== name))
+
   // Initialize selected columns with all available columns (first time)
   useEffect(() => {
-    if (!selectedColumns || selectedColumns.length === 0 || !selectedColumns[0] || typeof selectedColumns[0] !== "object") {
-      setSelectedColumns(data.internal.settings.intersectionColumns || [])
+    const columns = data.internal.settings.intersectionColumns || []
+    // the target / id columns default to "label" / "id" once the clients' columns are known
+    const target = targetColumn || defaultColumn(columns, "label")
+    const idCol = idColumn || defaultColumn(columns, "id")
+    if (target !== targetColumn) setTargetColumn(target)
+    if (idCol !== idColumn) setIdColumn(idCol)
+    if (!selectedColumns || selectedColumns.length === 0) {
+      setSelectedColumns(columns.filter((column) => !isExcludedColumn(columnName(column), target, idCol)).map(toColumnOption))
+    } else if (selectedColumns.some((column) => isExcludedColumn(column.name, target, idCol))) {
+      // scenes saved before the target / id columns could be chosen may list them as features
+      setSelectedColumns(selectedColumns.filter((column) => !isExcludedColumn(column.name, target, idCol)))
     }
 
     console.log("MlStrategyNode useEffect for intersectionColumns", { selectedColumns, intersectionColumns: data.internal.settings.intersectionColumns })
   }, [data.internal.settings.intersectionColumns ])
 
   useEffect(() => {
-    if (!selectedColumns || selectedColumns.length === 0 || !selectedColumns[0] || typeof selectedColumns[0] !== "object") {
-      setSelectedClient(data.internal.settings.checkedClients ? data.internal.settings.checkedClients[0] : "")
-    }
+    const clients = data.internal.settings.checkedClients || []
+    if (!clients.includes(selectedClient)) setSelectedClient(clients[0] || "")
   }, [data.internal.settings.checkedClients])
 
   const handleSelectColumns = (v) => {
@@ -54,6 +100,19 @@ export default function MlStrategyNode({ id, data }) {
     } else {
       setSelectedColumns([])
     }
+  }
+
+  // choosing a column as target / id removes it from the features
+  const handleTargetColumn = (v) => {
+    const name = v?.value ?? ""
+    setTargetColumn(name)
+    removeFromFeatures(name)
+  }
+
+  const handleIdColumn = (v) => {
+    const name = v?.value === NO_ID_COLUMN ? "" : v?.value ?? ""
+    setIdColumn(name)
+    removeFromFeatures(name)
   }
 
   const handleTestFraction = (v) => {
@@ -71,12 +130,14 @@ export default function MlStrategyNode({ id, data }) {
     data.internal.settings.selectedColumns = selectedColumns.map((c) => c.name)
     data.internal.settings.validationFraction = validationFraction
     data.internal.settings.testFraction = testFraction
+    data.internal.settings.targetColumn = targetColumn
+    data.internal.settings.idColumn = idColumn
 
     updateNode({
       id,
       updatedData: data.internal
     })
-  }, [id, selectedColumns, validationFraction, testFraction])
+  }, [id, selectedColumns, validationFraction, testFraction, targetColumn, idColumn])
 
   const updateSplitMode = (mode) => {
     data.internal.settings.splitMode = mode
@@ -88,6 +149,7 @@ export default function MlStrategyNode({ id, data }) {
 
   useEffect(() => {
     updateSplitMode(splitMode)
+    if (usesTestIds(data.internal.settings.perClientConfig, splitMode)) removeFromFeatures(idColumn)
   }, [splitMode])
 
 
@@ -95,7 +157,7 @@ export default function MlStrategyNode({ id, data }) {
     requestBackend(
       port,
       "/medfl/rw/ws/check-ids/" + pageId,
-      { id: selectedClient, ids: data.internal.settings.perClientConfig?.[selectedClient]?.test_ids || [], column: "id" },
+      { id: selectedClient, ids: data.internal.settings.perClientConfig?.[selectedClient]?.test_ids || [], column: idColumn },
       (json) => {
         if (json.error) {
           console.error("getDataAgentStats error:", json.error)
@@ -154,17 +216,52 @@ export default function MlStrategyNode({ id, data }) {
         nodeBody={<></>}
         defaultSettings={
           <div style={{ width: "300px" }}>
-            <label>Select the columns</label>
+            <FlInput
+              name="Target column"
+              currentValue={targetColumn}
+              onInputChange={handleTargetColumn}
+              settingInfos={{
+                type: "list",
+                tooltip: "The column to predict. It must exist in the dataset of every client.",
+                choices: availableColumns.map((column) => ({ name: columnName(column) }))
+              }}
+              setHasWarning={() => {}}
+            />
+            {!targetColumn && (
+              <div className="small mt-1" style={{ color: "#dc3545" }}>
+                Select the target column
+              </div>
+            )}
+
+
+            <label className="mt-3">Select the feature columns</label>
+            {transferFeatures && (
+              <div className="small my-1 p-2" style={{ background: "#eef2ff", borderRadius: 4 }}>
+                Transfer learning: the {transferFeatures.length} features of the pretrained simulation model are used, in its order, and standardized with its scaler. The selection below is
+                ignored.
+                {transferMissing.length > 0 && (
+                  <div className="mt-1" style={{ color: "#dc3545" }}>
+                    Missing on the clients: {transferMissing.join(", ")}. Every client needs these columns.
+                  </div>
+                )}
+                {transferTargetIsFeature && (
+                  <div className="mt-1" style={{ color: "#dc3545" }}>
+                    The target column "{targetColumn}" is one of the model's features: choose the column the model must predict.
+                  </div>
+                )}
+              </div>
+            )}
             <FlInput
               name="Select columns"
               currentValue={selectedColumns}
               onInputChange={handleSelectColumns}
               settingInfos={{
                 type: "list-multiple",
-                tooltip: "Select the columns to use",
-                choices: data.internal.settings.intersectionColumns
+                tooltip: "Select the columns used as features (the target and id columns are excluded)",
+                choices: featureChoices.map(toColumnOption)
               }}
               setHasWarning={() => {}}
+              disabled={Boolean(transferFeatures)}
             />
 
             <span className="d-block my-3">Split mode</span>
@@ -227,6 +324,7 @@ export default function MlStrategyNode({ id, data }) {
                               byIDS: e.target.checked
                             }
                           }
+                          if (e.target.checked) removeFromFeatures(idColumn)
                           updateNode({
                             id,
                             updatedData: data.internal
@@ -241,7 +339,22 @@ export default function MlStrategyNode({ id, data }) {
 
                     {data.internal.settings.perClientConfig?.[selectedClient]?.byIDS ? (
                       <div>
-                        {" "}
+                        <FlInput
+                          name="ID column"
+                          currentValue={idColumn || NO_ID_COLUMN}
+                          onInputChange={handleIdColumn}
+                          settingInfos={{
+                            type: "list",
+                            tooltip: "The patient id column of every client, where the test ids are looked up. It is not used as a feature.",
+                            choices: [{ name: NO_ID_COLUMN }, ...availableColumns.filter((column) => columnName(column) !== targetColumn).map((column) => ({ name: columnName(column) }))]
+                          }}
+                          setHasWarning={() => {}}
+                        />
+                        {!idColumn && (
+                          <div className="small mb-2" style={{ color: "#dc3545" }}>
+                            Select an ID column to split by test ids
+                          </div>
+                        )}
                         <FlInput
                           name="Test IDs (comma separated)"
                           currentValue={data.internal.settings.perClientConfig?.[selectedClient]?.test_ids || ""}

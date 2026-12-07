@@ -3,8 +3,10 @@ import React, { useEffect, useState } from "react"
 import { Button, Modal, Tab, Tabs } from "react-bootstrap"
 import { JsonView, allExpanded } from "react-json-view-lite"
 import "react-json-view-lite/dist/index.css"
+import { buildPostTrainingConfig } from "./postTraining/postTraining"
+import { DP_DEFAULTS } from "./nodesTypes/flServerNode"
 
-const RunPipelineModal = ({ show, onHide, configs, nodes, onRun }) => {
+const RunPipelineModal = ({ show, onHide, configs, nodes, onRun, postTraining }) => {
   const [experimentConfig, setConfig] = useState(null)
 
   const getConfigInfos = () => {
@@ -18,6 +20,8 @@ const RunPipelineModal = ({ show, onHide, configs, nodes, onRun }) => {
 
         fullConfig[index][nodeType == "groupNode" ? "Network" : nodeType] = nodeData
       })
+      // the Post-training options of the scene apply to every configuration
+      Object.assign(fullConfig[index], buildPostTrainingConfig(postTraining, false))
     })
 
     setConfig(fullConfig)
@@ -72,14 +76,14 @@ const RunPipelineModal = ({ show, onHide, configs, nodes, onRun }) => {
                     activateDP: client.data.internal.settings.diffPrivacy
                   }
                   if (client.data.internal.settings.diffPrivacy == "Activate") {
+                    // privacy budget of the whole training (defaults: see flServerNode)
+                    const settings = client.data.internal.settings
                     n.server = {
                       ...n.server,
-                      delta: client.data.internal.settings.delta,
-                      alpha: client.data.internal.settings.alpha
+                      epsilon: settings.epsilon ?? DP_DEFAULTS.epsilon,
+                      delta: settings.delta ?? DP_DEFAULTS.delta,
+                      maxGradNorm: settings.maxGradNorm ?? DP_DEFAULTS.maxGradNorm
                     }
-                  } else {
-                    n.server.delta && delete n.server.delta
-                    n.server.alpha && delete n.server.alpha
                   }
                 }
               }

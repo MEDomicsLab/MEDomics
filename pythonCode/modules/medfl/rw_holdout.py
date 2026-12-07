@@ -38,7 +38,7 @@ def build_holdout_config(json_config):
     optimized = str(settings.get("thresholdSource", "")).lower().startswith("optimized")
     threshold_options = {}
     if optimized:
-        # the threshold is chosen on the clients' validation splits (MEDfl >= 2.0.11)
+        # the threshold is chosen on the clients' learning sets (train + validation + test, recent MEDfl on the clients)
         threshold_options = dict(
             threshold_source="optimized",
             threshold_criterion=_threshold_criterion(settings.get("thresholdCriterion") or "youden"),

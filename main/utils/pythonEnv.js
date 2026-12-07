@@ -1,58 +1,25 @@
 import { app, dialog } from "electron"
 const fs = require("fs")
 var path = require("path")
-const { join } = require("path")
-const { readdir, stat, rm } = require("fs/promises")
 const util = require("util")
 const { execSync } = require("child_process")
 const exec = util.promisify(require("child_process").exec)
 
 /**
- * Recursively calculates the size of a directory in bytes.
- * @param {string} dir - The directory path.
- * @returns {Promise<number>} The total size in bytes.
- */
-async function getDirectorySize(dir) {
-    const files = await readdir(dir, { withFileTypes: true })
-
-    const paths = files.map(async file => {
-        const path = join(dir, file.name)
-        if (file.isDirectory()) {
-            // Recurse into subdirectories
-            return await getDirectorySize(path)
-        } else if (file.isFile()) {
-            // Get size of files
-            const { size } = await stat(path)
-            return size
-        }
-        return 0
-    })
-
-    // Await all paths, flatten the array of sizes (due to recursion), and sum them up
-    const sizes = await Promise.all(paths)
-    return sizes.flat(Infinity).reduce((accumulator, size) => accumulator + size, 0)
-}
-
-/**
- * Checks a directory's size and deletes it if it is empty.
+ * Deletes the directory if it exists and is empty (e.g. left over by a failed Python installation).
+ * Only lists the top level of the directory: walking the whole Python environment (more than 100k files)
+ * at every call froze the main process when the Settings page asked for it every few seconds.
  * @param {string} directoryPath - The path to the directory to check and potentially delete.
  */
-async function checkSizeAndDeleteIfZero(directoryPath) {
-    try {
-        const size = await getDirectorySize(directoryPath)
-        console.log(`Directory size is: ${size} bytes`)
-
-        if (size === 0) {
-            console.log(`Directory is empty. Deleting...`)
-            // The { recursive: true } option allows deleting a directory and its contents (even if empty)
-            await rm(directoryPath, { recursive: true, force: true }) 
-            console.log(`Directory deleted: ${directoryPath}`)
-        } else {
-            console.log(`Directory is not empty (size: ${size} bytes). Not deleting.`)
-        }
-    } catch (error) {
-        console.error(`Error processing directory ${directoryPath}:`, error.message)
+function deleteDirectoryIfEmpty(directoryPath) {
+  try {
+    if (fs.existsSync(directoryPath) && fs.readdirSync(directoryPath).length === 0) {
+      fs.rmSync(directoryPath, { recursive: true, force: true })
+      console.log(`Empty directory deleted: ${directoryPath}`)
     }
+  } catch (error) {
+    console.error(`Error processing directory ${directoryPath}:`, error.message)
+  }
 }
 
 export function getPythonEnvironment(medCondaEnv = "med_conda_env") {
@@ -221,7 +188,7 @@ export function getBundledPythonEnvironment() {
   }
 
   // Check if the python folder is empty, if yes, delete it
-  checkSizeAndDeleteIfZero(bundledPythonPath)
+  deleteDirectoryIfEmpty(bundledPythonPath)
 
   pythonEnvironment = path.join(bundledPythonPath, "bin", "python")
   if (process.platform == "win32") {
@@ -315,6 +282,24 @@ export function getInstalledPythonPackages(pythonPath = null) {
     console.warn(error)
   }
   return pythonPackages
+}
+
+/**
+ * Same as getInstalledPythonPackages, without blocking the main process while pip runs
+ * @param {string} pythonPath - The python executable (default: the python environment of the settings)
+ * @returns {Promise<Array>} the installed packages ({ name, version })
+ */
+export async function getInstalledPythonPackagesAsync(pythonPath = null) {
+  if (pythonPath === null) {
+    pythonPath = getPythonEnvironment()
+  }
+  try {
+    const { stdout } = await exec(`"${pythonPath}" -m pip list --format=json`, { maxBuffer: 10 * 1024 * 1024 })
+    return JSON.parse(stdout)
+  } catch (error) {
+    console.warn("Error retrieving python packages:", error)
+    return []
+  }
 }
 
 export async function installPythonPackage(mainWindow, pythonPath, packageName = null, requirementsFilePath = null) {

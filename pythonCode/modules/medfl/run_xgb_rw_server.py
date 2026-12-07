@@ -16,6 +16,7 @@ from med_libs.GoExecutionScript import GoExecutionScript, parse_arguments
 # this folder, for rw_holdout
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from rw_holdout import build_holdout_config
+from rw_model_saving import model_saving_folder, write_model_metadata
 
 
 from MEDfl.LearningManager.shap import (
@@ -264,6 +265,11 @@ class GoExecScriptRunXGBoostServerFromMEDfl(GoExecutionScript):
         
                     )
 
+        # "Save the final model" (Post-training options): the strategy writes the last round's booster there
+        model_folder = model_saving_folder(json_config)
+        if model_folder:
+            xgb_log(f"The final model will be saved in: {model_folder}")
+
         custom_strategy = XGBoostStrategy(
             mode=json_config.get("xgb_mode", json_config.get("mode", "bagging")),
             task=json_config.get("xgb_task", json_config.get("task", "binary")),
@@ -294,8 +300,9 @@ class GoExecScriptRunXGBoostServerFromMEDfl(GoExecutionScript):
 
             threshold=float(json_config.get("threshold", 0.5)),
 
-            savingPath=None,
-            saveOnRounds=int(json_config.get("saveOnRounds", 1)),
+            savingPath=model_folder,
+            # only the final round is saved, when "Save the final model" is on (no savingPath otherwise)
+            saveOnRounds=int(json_config["num_rounds"]),
             total_rounds=int(json_config["num_rounds"]),
 
             val_fraction=float(json_config.get("val_fraction", 0.10)),
@@ -337,6 +344,14 @@ class GoExecScriptRunXGBoostServerFromMEDfl(GoExecutionScript):
         server.start()
 
         xgb_log("server.start() returned. Server stopped.")
+
+        if model_folder:
+            saved_model = write_model_metadata(
+                model_folder, json_config, "xgboost",
+                {"xgb_params": xgb_params, "mode": json_config.get("xgb_mode", "bagging")},
+                getattr(server, "federated_holdout_result", None),
+            )
+            xgb_log(f"Final model: {saved_model}")
       
 
     def _custom_process(self, json_config: dict) -> dict:

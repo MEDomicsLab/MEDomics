@@ -278,7 +278,33 @@ const ClientSiteTab = ({ port, pageId, credentials }) => {
 
   useEffect(() => () => clearInterval(pollRef.current), [])
 
-  const siteValid = /^[A-Za-z0-9][A-Za-z0-9-]{0,62}$/.test(siteId)
+  const siteFormatValid = /^[A-Za-z0-9][A-Za-z0-9-]{0,62}$/.test(siteId)
+
+  // names of the sites connected now: a new site must not take one of them (the coordinator tells sites apart by name)
+  const [connectedSites, setConnectedSites] = useState([])
+  const [generatedFor, setGeneratedFor] = useState("") // the site of the last script: its own connection is expected
+  const fetchConnectedSites = () =>
+    new Promise((resolve) => {
+      requestBackend(
+        port,
+        "/medfl/rw/ws/agents/" + pageId,
+        {},
+        (agents) => {
+          const list = Array.isArray(agents) ? agents : []
+          setConnectedSites(list)
+          resolve(list)
+        },
+        () => resolve(null)
+      )
+    })
+  useEffect(() => {
+    fetchConnectedSites()
+    const interval = setInterval(fetchConnectedSites, 10000)
+    return () => clearInterval(interval)
+  }, [port, pageId])
+  const isConnectedName = (name, list) => !!name && name !== generatedFor && list.some((agent) => String(agent).toLowerCase() === name.toLowerCase())
+  const nameTaken = isConnectedName(siteId, connectedSites)
+  const siteValid = siteFormatValid && !nameTaken
 
   const watchSite = (id) => {
     clearInterval(pollRef.current)
@@ -306,12 +332,19 @@ const ClientSiteTab = ({ port, pageId, credentials }) => {
   }
 
   const generate = async () => {
+    // check again with the sites connected right now
+    const fresh = await fetchConnectedSites()
+    if (fresh && isConnectedName(siteId, fresh)) {
+      toast.error(`A site named "${siteId}" is already connected: choose another name`)
+      return
+    }
     setGenerating(true)
     setResult(null)
     setProgress({ joined: false, connected: false })
     try {
       const res = await requestTailscale(port, "/medfl/tailscale/client-script/", pageId, { site_id: siteId, os, join, auth_key: join === "manual_key" ? manualKey.trim() : "" })
       setResult(res)
+      setGeneratedFor(siteId)
       watchSite(siteId)
     } catch (err) {
       toast.error(err.message)
@@ -340,7 +373,11 @@ const ClientSiteTab = ({ port, pageId, credentials }) => {
       <Form.Group>
         <Form.Label>Site name</Form.Label>
         <Form.Control placeholder="for example siteA" value={siteId} isInvalid={siteId !== "" && !siteValid} onChange={(e) => setSiteId(e.target.value.trim())} />
-        <Form.Control.Feedback type="invalid">Letters, digits and hyphens only, starting with a letter or a digit</Form.Control.Feedback>
+        <Form.Control.Feedback type="invalid">
+          {nameTaken
+            ? `A site named "${siteId}" is already connected to this coordinator. Each site needs its own name: choose another one.`
+            : "Letters, digits and hyphens only, starting with a letter or a digit"}
+        </Form.Control.Feedback>
         <Form.Text>The site appears under this name in the network and in the results.</Form.Text>
       </Form.Group>
 
