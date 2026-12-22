@@ -15,7 +15,7 @@
     "build:mac": "bash ./utilScripts/build_preparation_mac.sh && nextron build --mac",
     "publish:linux": "umask 022 && bash ./utilScripts/build_preparation_linux.sh && nextron build --linux --publish always",
     "publish:win": ".\\utilScripts\\build_preparation_win.bat && nextron build --win --publish always",
-    "publish:mac": "nextron build --mac --publish always"
+    "publish:mac": "bash ./utilScripts/build_preparation_mac.sh && nextron build --mac --publish always"
   },
   "dependencies": {
     "@blueprintjs/core": "^5.3.0",

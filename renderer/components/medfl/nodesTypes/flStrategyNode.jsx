@@ -1,4 +1,5 @@
-import React, { useContext } from "react"
+import React, { useCallback, useContext } from "react"
+import { useStore } from "reactflow"
 import Node from "../../flow/node"
 import FlInput from "../flInput"
 import { FlowFunctionsContext } from "../../flow/context/flowFunctionsContext"
@@ -29,6 +30,20 @@ export default function FlStrategyNode({ id, data }) {
   ]
   const { updateNode } = useContext(FlowFunctionsContext)
 
+  // the aggregation algorithm is only used by neural network models (XGBoost uses its own bagging strategy),
+  // so it is shown only when a linked Model node is a neural network (modelType defaults to "nn")
+  const isLinkedToNnModel = useStore(
+    useCallback(
+      (state) =>
+        state.edges.some((edge) => {
+          if (edge.target !== id) return false
+          const source = state.nodeInternals.get(edge.source)
+          return source?.type === "flModelNode" && String(source.data?.internal?.settings?.modelType || "nn").toLowerCase() === "nn"
+        }),
+      [id]
+    )
+  )
+
   const onModelInputChange = (inputUpdate) => {
     data.internal.settings[inputUpdate.name] = inputUpdate.value
 
@@ -51,6 +66,7 @@ export default function FlStrategyNode({ id, data }) {
         // default settings are the default settings of the node, so mandatory settings
         defaultSettings={
           <>
+            {isLinkedToNnModel && (
             <FlInput
               name="Aggregation algorithm"
               settingInfos={{
@@ -64,6 +80,7 @@ export default function FlStrategyNode({ id, data }) {
               onInputChange={onModelInputChange}
               setHasWarning={() => {}}
             />
+            )}
 
             <FlInput
               name="Evaluation fraction"

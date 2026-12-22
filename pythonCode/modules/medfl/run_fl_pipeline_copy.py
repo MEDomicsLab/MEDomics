@@ -1,3 +1,12 @@
+import getpass
+import os
+import tempfile
+
+# Ray (used by Flower to simulate the clients) shares /tmp/ray between the users of a machine:
+# another user's cluster file there blocks the run with "Permission denied". Use a folder per user,
+# unless RAY_TMPDIR is already set.
+os.environ.setdefault("RAY_TMPDIR", os.path.join(tempfile.gettempdir(), f"ray_{getpass.getuser()}"))
+
 from MEDfl.LearningManager.model import Model
 from MEDfl.NetManager.node import Node
 from MEDfl.NetManager.flsetup import FLsetup

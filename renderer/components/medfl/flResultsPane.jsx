@@ -119,7 +119,8 @@ const SummaryCard = ({ title, value, subtitle }) => {
   )
 }
 
-const XGBoostResults = ({ result }) => {
+// scrollable: false when the results fill their own page (opened .medflres file): the page scrolls, not the inner panels
+export const XGBoostResults = ({ result, scrollable = true }) => {
   const trainingRows = useMemo(() => {
     if (!Array.isArray(result?.training_results)) {
       return []
@@ -207,12 +208,16 @@ const XGBoostResults = ({ result }) => {
   return (
     <div
       className="mt-4 "
-      style={{
-        height: "calc(100vh - 450px)",
-        maxHeight: "calc(100vh - 120px)",
-        overflowY: "auto",
-        overflowX: "hidden"
-      }}
+      style={
+        scrollable
+          ? {
+              height: "calc(100vh - 450px)",
+              maxHeight: "calc(100vh - 120px)",
+              overflowY: "auto",
+              overflowX: "hidden"
+            }
+          : { overflowX: "hidden" }
+      }
     >
       <div className="row">
         <SummaryCard title="Model" value="XGBoost" subtitle={`${result?.task || "unknown"} task`} />
@@ -339,15 +344,15 @@ const XGBoostResults = ({ result }) => {
         </Tab>
         <Tab eventKey="shap" title="SHAP values">
           <div className="mt-3">
-            <FederatedShapResults results={result?.federated_shap_result} />
+            <FederatedShapResults results={result?.federated_shap_result} scrollable={scrollable} />
           </div>
         </Tab>
         {result?.holdout_results ? (
           <Tab eventKey="holdout" title="Holdout results">
             {result.holdout_results.mode === "federated" ? (
-              <FederatedHoldoutResults result={result.holdout_results}   />
+              <FederatedHoldoutResults result={result.holdout_results} scroll={scrollable} />
             ) : (
-              <HoldoutResults holdout={result.holdout_results} testResults={result?.test_results || []} isXGBoost />
+              <HoldoutResults holdout={result.holdout_results} testResults={result?.test_results || []} isXGBoost scrollable={scrollable} />
             )}
           </Tab>
         ) : null}

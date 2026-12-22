@@ -97,20 +97,27 @@ export const installMongoDB = async () => {
 
     return getMongoDBPath() !== null
   } else if (process.platform === "darwin") {
-    // Check if Homebrew is installed
-    let isBrewInstalled = await checkIsBrewInstalled()
-    if (!isBrewInstalled) {
-      await installBrew()
+    if (getMongoDBPath() !== null) {
+      return true
     }
-    // Check if Xcode Command Line Tools are installed
-    let isXcodeSelectInstalled = await checkIsXcodeSelectInstalled()
-    if (!isXcodeSelectInstalled) {
-      await installXcodeSelect()
-    }
+    // Install MongoDB in the app's home folder (~/.medfl-app/mongodb), the only place getMongoDBPath() looks in production.
+    // Same archive as the .pkg preinstall (build/pkg-scripts/preinstall.sh); no Homebrew needed.
+    const architecture = process.arch === "arm64" ? "arm64" : "x86_64"
+    const archiveName = `mongodb-macos-${architecture}-7.0.15.tgz`
+    const downloadUrl = `https://fastdl.mongodb.org/osx/${archiveName}`
+    const appHomeDir = getAppHomeDir()
+    const downloadPath = path.join(appHomeDir, archiveName)
 
-    let installMongoDBPromise = exec(`brew tap mongodb/brew && brew install mongodb-community@7.0.12`)
+    let downloadMongoDBPromise = exec(`curl -fsSL -o "${downloadPath}" "${downloadUrl}"`)
+    execCallbacksForChildWithNotifications(downloadMongoDBPromise.child, "Downloading MongoDB", mainWindow)
+    await downloadMongoDBPromise
+
+    // The archive holds one folder (mongodb-macos-<arch>-7.0.15), renamed to "mongodb"
+    let command = `rm -rf "${appHomeDir}/mongodb" "${appHomeDir}"/mongodb-macos-* && tar -xzf "${downloadPath}" -C "${appHomeDir}" && mv "${appHomeDir}"/mongodb-macos-* "${appHomeDir}/mongodb" && rm -f "${downloadPath}"`
+    let installMongoDBPromise = exec(command)
     execCallbacksForChildWithNotifications(installMongoDBPromise.child, "Installing MongoDB", mainWindow)
-    
+    await installMongoDBPromise
+
     return getMongoDBPath() !== null
   } else if (process.platform === "linux") {
     const linuxURLDict = {

@@ -8,6 +8,7 @@ import HoldoutResults, { ThresholdOnlyResults } from "./HoldoutResults"
 import FederatedHoldoutResults from "./rw/FederatedHoldoutResults"
 import { loadFileFromPathSync } from "../../utilities/fileManagementUtils"
 import ConfigDetails from "./ConfigDetails"
+import { XGBoostResults } from "./flResultsPane"
 
 export default function FLResultsPage({ url }) {
   // state
@@ -31,7 +32,10 @@ export default function FLResultsPage({ url }) {
 
   const [res, setResults] = useState(flowResults["data"] ? flowResults["data"][0] : null)
 
-  const [selectedNode, setNode] = useState(res ? res["test_results"][0]["node_name"] : "")
+  const [selectedNode, setNode] = useState(res?.test_results?.[0]?.node_name || "")
+
+  // XGBoost results have no confusion matrix per client (client_id, num_examples, metrics): they get their own view
+  const isXGBoost = String(res?.model_type || res?.backend || "").toLowerCase() === "xgboost"
 
   const [saveDate, setDate] = useState(null)
 
@@ -179,7 +183,7 @@ export default function FLResultsPage({ url }) {
   }
 
   useEffect(() => {
-    if (res) {
+    if (res && !isXGBoost) {
       if (resultsType == "Global results") {
         setglobalflresults(getGlobalresults())
       } else {
@@ -187,9 +191,9 @@ export default function FLResultsPage({ url }) {
           setnodeflresults(getNodeResults(selectedNode))
         }
       }
-      setNode(res["test_results"][0]["node_name"])
+      setNode(res?.test_results?.[0]?.node_name || "")
     }
-  }, [res, resultsType, activeConfig, selectedNode])
+  }, [res, isXGBoost, resultsType, activeConfig, selectedNode])
 
   console.log(flowResults)
 
@@ -237,7 +241,7 @@ export default function FLResultsPage({ url }) {
             }}
             options={flowResults["data"] ? flowResults["data"].map((r, index) => "Config " + (index + 1)) : []}
           />
-          {resultsType == "By node" && (
+          {!isXGBoost && resultsType == "By node" && (
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
               <div style={{ width: "200px" }}>
                 <FlInput
@@ -258,22 +262,26 @@ export default function FLResultsPage({ url }) {
               </div>
             </div>
           )}{" "}
+          {!isXGBoost && (
           <SelectButton
             value={resultsType}
             onChange={(e) => setResultsType(e.value)}
             options={["Global results", "By node", "Compare results", ...(res?.holdout_results ? ["Holdout results"] : []), ...(res?.threshold_results ? ["Optimized threshold"] : [])]}
           />
+          )}
         </div>
 
         <ConfigDetails configs={flowResults?.configs} activeIndex={Number(activeConfig.split(" ")[1]) - 1} />
 
-        {resultsType == "Optimized threshold" ? (
+        {isXGBoost ? (
+          <XGBoostResults result={res} scrollable={false} />
+        ) : resultsType == "Optimized threshold" ? (
           <ThresholdOnlyResults selection={res?.threshold_results} />
         ) : resultsType == "Holdout results" ? (
           res?.holdout_results?.mode === "federated" ? (
-            <FederatedHoldoutResults result={res.holdout_results} />
+            <FederatedHoldoutResults result={res.holdout_results} scroll={false} />
           ) : (
-            <HoldoutResults holdout={res?.holdout_results} testResults={res?.test_results || []} isXGBoost={String(res?.model_type || "").toLowerCase() === "xgboost"} />
+            <HoldoutResults holdout={res?.holdout_results} testResults={res?.test_results || []} isXGBoost={String(res?.model_type || "").toLowerCase() === "xgboost"} scrollable={false} />
           )
         ) : resultsType == "Compare results" ? (
           <div className="my-3">

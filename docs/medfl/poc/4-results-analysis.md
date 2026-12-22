@@ -159,7 +159,7 @@ Keep these limitations in mind when interpreting the results:
 
 The scene you built is a good starting point for your own experiments:
 
-* **Without transfer learning.** In the Model node, choose **Deactivate Transfer Learning** and **MEDfl custom model**, with 2 layers, hidden size 64, SGD and learning rate 0.001. Compare the AUC with your first run.
+* **Without transfer learning.** In the Model node, choose **Deactivate Transfer Learning**, with 2 layers, hidden size 64, SGD and learning rate 0.001. Compare the AUC with your first run.
 * **Another aggregation strategy.** Duplicate the FL Strategy node and choose `FedAdam`, `FedOpt` or `FedYogi`. Each path becomes a separate configuration, and **Run** trains them one after the other so you can compare them.
 * **Federated XGBoost.** Add a second Model node set to **XGBoost** (bagging mode).
 

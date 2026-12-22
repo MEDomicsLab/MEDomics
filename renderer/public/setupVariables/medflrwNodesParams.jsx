@@ -20,7 +20,7 @@ const nodesParams = {
     output: ["model"],
     img: "model.png",
     title: "Model",
-    section: "train",
+    section: "initialization",
     possibleSettings: {}
   },
   fl_network: {
@@ -33,18 +33,6 @@ const nodesParams = {
     img: "network.png",
     section: "network",
     title: "FL Network",
-    possibleSettings: {}
-  },
-  optimize: {
-    type: "flOptimizeNode",
-    classes: "action optimize run",
-    nbInput: 2,
-    nbOutput: 1,
-    input: ["dataset", "model"],
-    output: ["model"],
-    img: "optimize.png",
-    title: "Optimize",
-    section: "train",
     possibleSettings: {}
   },
   // optimize: {

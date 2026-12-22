@@ -69,11 +69,10 @@ Click the Network node to open its sub-scene. Add the nodes of the network there
 
 Choose the model type in the node: **Neural network** or **XGBoost**.
 
-**Neural network**, three ways to create it:
+**Neural network**, two ways to create it:
 
 - **Transfer learning:** load a pretrained model file (a PyTorch `state_dict`). Give its number of layers and hidden size, then the optimizer, learning rate, threshold and local epochs.
 - **MEDfl custom model:** set the hyperparameters yourself (model type, number of layers, hidden size, optimizer *Adam/SGD/RMSprop*, learning rate). To fill them from an earlier search, select a `.medflopt` file from the optimization results.
-- **Create a model from scratch:** write your own model.
 
 **XGBoost:** mode (bagging), evaluation metric (*auc, logloss, rmse, mae, mlogloss*), local boosting rounds per federated round, maximum tree depth and learning rate (eta).
 

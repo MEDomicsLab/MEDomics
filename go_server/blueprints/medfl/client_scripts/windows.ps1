@@ -17,6 +17,12 @@ $Base = "C:\medfl"
 
 function Info($Message) { Write-Host "[MEDfl] $Message" }
 function Fail($Message) { Write-Host "[MEDfl] ERROR: $Message" -ForegroundColor Red; exit 1 }
+# Native commands write notices on stderr: with "Stop", PowerShell 5 would treat them as errors
+function Run-Native([scriptblock]$Command) {
+  $previous = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try { & $Command } finally { $ErrorActionPreference = $previous }
+}
 
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -35,23 +41,25 @@ if (-not (Test-Path $Ts)) {
   Start-Sleep -Seconds 5
   if (-not (Test-Path $Ts)) { Fail "the Tailscale installation failed: install it from https://tailscale.com/download/windows, then run this script again" }
 }
-& $Ts status *> $null
+Run-Native { & $Ts status *> $null }
 if ($LASTEXITCODE -eq 0) {
   Info "Tailscale is already connected."
 } elseif ($AuthKey) {
   Info "Joining the study network..."
-  & $Ts up --authkey $AuthKey --hostname $SiteId --unattended
+  Run-Native { & $Ts up --authkey $AuthKey --hostname $SiteId --unattended 2>&1 | ForEach-Object { Write-Host "$_" } }
   if ($LASTEXITCODE -ne 0) { Fail "tailscale up failed: the join key may be used or expired, ask the coordinator for a new script" }
 } else {
   Info "Sign in to the study network with the link below (accept the coordinator's invitation first)."
-  & $Ts up --hostname $SiteId --unattended
+  # tailscale prints the sign-in link on stderr: show it as plain text
+  Run-Native { & $Ts up --hostname $SiteId --unattended 2>&1 | ForEach-Object { Write-Host "$_" } }
+  if ($LASTEXITCODE -ne 0) { Fail "tailscale up failed: sign in with the link above (with the account that accepted the coordinator's invitation), then run this script again" }
 }
 
 # ---------- 2. Python 3.10 to 3.12 ----------
 function Find-Python {
   if (-not (Get-Command py -ErrorAction SilentlyContinue)) { return $null }
   foreach ($version in "3.12", "3.11", "3.10") {
-    $exe = & py "-$version" -c "import sys; print(sys.executable)" 2>$null
+    $exe = Run-Native { & py "-$version" -c "import sys; print(sys.executable)" 2>$null }
     if ($LASTEXITCODE -eq 0 -and $exe) { return @{ Exe = "$exe".Trim(); Version = $version } }
   }
   return $null

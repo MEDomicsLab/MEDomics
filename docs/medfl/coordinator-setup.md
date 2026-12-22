@@ -152,7 +152,7 @@ You create one **OAuth client** in Tailscale and paste it into MEDomics.
 
 **5.1. Add the sites' tag to the tailnet policy.**
 
-1. Open the Tailscale admin console: <https://login.tailscale.com/admin/acls>.
+1. Open the Tailscale admin console then access controls then json editor: <https://login.tailscale.com/admin/acls>.
 2. In the policy file, add this block inside the outer `{ }`. If a `"tagOwners"` block already exists, add only the `"tag:medfl-client"` line to it.
    ```json
    "tagOwners": {

@@ -1,8 +1,7 @@
 import React, { use, useContext, useEffect, useRef, useState } from "react"
 import Node from "../../flow/node"
 import FlInput from "../flInput"
-import { Button, Form } from "react-bootstrap"
-import CodeEditor from "../../flow/codeEditor"
+import { Form } from "react-bootstrap"
 import { FlowFunctionsContext } from "../../flow/context/flowFunctionsContext"
 import { Message } from "primereact/message"
 import { loadFileFromPathSync } from "../../../utilities/fileManagementUtils"
@@ -27,7 +26,6 @@ const FlModelNode = ({ id, data }) => {
 
   // states
   const [tlActivated, setTLActivation] = useState(data.internal.settings.activateTl || "false")
-  const [noTlModel, setNoTLmodel] = useState(data.internal.settings.noTlModelType || "custom")
 
   const [modelType, setModelType] = useState(data.internal.settings.modelType || "nn")
 
@@ -58,19 +56,6 @@ const FlModelNode = ({ id, data }) => {
     setModelType(e.target.value)
 
     data.internal.settings.modelType = e.target.value
-
-    // Update the node
-    updateNode({
-      id: id,
-      updatedData: data.internal
-    })
-  }
-
-  //Handle the model creation method change
-  const onSelectMethodChange = (e) => {
-    setNoTLmodel(e.target.value)
-
-    data.internal.settings.noTlModelType = e.target.value
 
     // Update the node
     updateNode({
@@ -415,20 +400,6 @@ const FlModelNode = ({ id, data }) => {
                   </>
                 ) : (
                   <>
-                    <Form.Select
-                      aria-label="model creation method"
-                      onChange={onSelectMethodChange}
-                      value={noTlModel}
-                      onClick={(e) => {
-                        e.preventDefault()
-                        e.stopPropagation()
-                      }}
-                    >
-                      <option value="custom">MEDfl custom model</option>
-                      <option value="scratch">Create a model from scratch</option>
-                    </Form.Select>
-
-                    {noTlModel === "custom" ? (
                       <div
                         style={{
                           maxHeight: "400px",
@@ -530,12 +501,6 @@ const FlModelNode = ({ id, data }) => {
                         />
 
                       </div>
-                    ) : (
-                      <>
-                        <CodeEditor />
-                        <Button>Create model</Button>
-                      </>
-                    )}
                   </>
                 )}
               </>

@@ -418,32 +418,32 @@ export async function installBundledPythonExecutable(mainWindow) {
       // Download the right python executable (arm64 or x86_64)
       let isArm64 = process.arch === "arm64"
       let file = "cpython-3.9.18+20240224-x86_64-apple-darwin-install_only.tar.gz"
-      if (isArm64 === "arm64") {
+      if (isArm64) {
         file = `cpython-3.9.18+20240224-aarch64-apple-darwin-install_only.tar.gz`
       }
 
       let url = `https://github.com/indygreg/python-build-standalone/releases/download/20240224/${file}`
-      let extractCommand = `tar -xvf ${file} -C ${pythonParentFolderExtractString}`
-      let downloadPromise = exec(`/bin/bash -c "$(curl -fsSLO ${url})"`)
+      // Download into the app's home folder: the working directory of an app opened from the Finder is "/", which is not writable
+      let downloadPath = path.join(pythonParentFolderExtractString, file)
+      let downloadPromise = exec(`curl -fsSL -o "${downloadPath}" "${url}"`)
       execCallbacksForChildWithNotifications(downloadPromise.child, "Python Downloading", mainWindow)
       const { stdout, stderr } = await downloadPromise
 
       // Extract the python executable
-      let extractionPromise = exec(extractCommand)
+      let extractionPromise = exec(`tar -xvf "${downloadPath}" -C "${pythonParentFolderExtractString}"`)
       execCallbacksForChildWithNotifications(extractionPromise.child, "Python Exec. Extracting", mainWindow)
       const { stdout: extrac, stderr: extracErr } = await extractionPromise
 
       // Remove the downloaded file
-      let removeCommand = `rm ${file}`
-      let removePromise = exec(removeCommand)
+      let removePromise = exec(`rm -f "${downloadPath}"`)
       execCallbacksForChildWithNotifications(removePromise.child, "Python Exec. Removing", mainWindow)
       const { stdout: remove, stderr: removeErr } = await removePromise
 
-      // Install the required python packages
+      // Install the required python packages (same file as the other platforms)
       if (process.env.NODE_ENV === "production") {
-        installPythonPackage(mainWindow, pythonExecutablePath, null, path.join(process.resourcesPath, "pythonEnv", "requirements_mac.txt"))
+        installPythonPackage(mainWindow, pythonExecutablePath, null, path.join(process.resourcesPath, "pythonEnv", PYTHON_REQUIREMENTS_FILE))
       } else {
-        installPythonPackage(mainWindow, pythonExecutablePath, null, path.join(process.cwd(), "pythonEnv", "requirements_mac.txt"))
+        installPythonPackage(mainWindow, pythonExecutablePath, null, path.join(process.cwd(), "pythonEnv", PYTHON_REQUIREMENTS_FILE))
       }
     } else if (process.platform == "linux") {
       // Download the right python executable (arm64 or x86_64)
