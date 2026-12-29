@@ -116,7 +116,7 @@ jobs:
 
       - name: Move files out of pythonEnv - to root
         run: |
-          mv ./pythonEnv/requirements.txt ./requirements.txt
+          mv ./pythonEnv/merged_requirements.txt ./merged_requirements.txt
           mv ./pythonEnv/requirements_mac.txt ./requirements_mac.txt
           mv ./pythonEnv/conda_env_osx64.yml ./conda_env_osx64.yml
           mv ./pythonEnv/create_conda_env_win.bat ./create_conda_env_win.bat
@@ -126,7 +126,7 @@ jobs:
           ls -R
 
       - name: zip Windows
-        run: zip -r MEDomics-PythonEnv-win.zip ./requirements.txt ./create_conda_env_win.bat
+        run: zip -r MEDomics-PythonEnv-win.zip ./merged_requirements.txt ./create_conda_env_win.bat
 
       - name: Get tag name
         id: get-tag

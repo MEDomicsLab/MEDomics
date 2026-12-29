@@ -24,7 +24,7 @@ IF %ERRORLEVEL% NEQ 0 (
             REM Replace <INSTALL_PATH> with the desired installation path
             REM Replace <PYTHON_VERSION> with the desired Python version (e.g., 3.9)
             REM Replace <ENV_NAME> with the desired environment name (e.g., med_conda_env)
-            REM Replace <REQUIREMENTS_FILE> with the path to the requirements.txt file
+            REM Replace <REQUIREMENTS_FILE> with the path to the merged_requirements.txt file
 
             REM Download Miniconda installer
             echo Downloading Miniconda installer...
@@ -71,10 +71,10 @@ IF %ERRORLEVEL% NEQ 0 (
     IF %ERRORLEVEL% EQU 0 (
         REM The new environment already exists
         echo The new environment already exists
-        REM Check if the new environment has the desired Python version (e.g., 3.9) installed AND if the packages from requirements.txt are installed, if not, delete the environment and create a new one
+        REM Check if the new environment has the desired Python version (e.g., 3.9) installed AND if the packages from merged_requirements.txt are installed, if not, delete the environment and create a new one
         REM Replace <ENV_NAME> with the desired environment name (e.g., med_conda_env)
         REM Replace <PYTHON_VERSION> with the desired Python version (e.g., 3.9)
-        REM Replace <REQUIREMENTS_FILE> with the path to the requirements.txt file
+        REM Replace <REQUIREMENTS_FILE> with the path to the merged_requirements.txt file
         REM Activate the new environment
         echo Activating the new environment...
         call conda activate med_conda_env || (
@@ -105,12 +105,12 @@ IF %ERRORLEVEL% NEQ 0 (
             )
         ) 
 
-        REM Check if the packages from requirements.txt are installed
-        echo Checking if the packages from requirements.txt are installed...
-        pip freeze | findstr /i -f %~dp0requirements.txt >nul 2>&1
+        REM Check if the packages from merged_requirements.txt are installed
+        echo Checking if the packages from merged_requirements.txt are installed...
+        pip freeze | findstr /i -f %~dp0merged_requirements.txt >nul 2>&1
         IF %ERRORLEVEL% NEQ 0 (
-            REM The packages from requirements.txt are not installed
-            echo The packages from requirements.txt are not installed
+            REM The packages from merged_requirements.txt are not installed
+            echo The packages from merged_requirements.txt are not installed
             echo Deleting the environment...
             call conda remove -n med_conda_env --all -y || (
                 echo An error occurred while deleting the environment.
@@ -155,10 +155,10 @@ IF %ERRORLEVEL% NEQ 0 (
     echo Checking Python 3.9 version:
     python --version
 
-    REM Install packages from requirements.txt
-    echo Installing packages from requirements.txt...
-    pip install -r %~dp0requirements.txt || (
-        echo An error occurred while installing packages from requirements.txt.
+    REM Install packages from merged_requirements.txt
+    echo Installing packages from merged_requirements.txt...
+    pip install -r %~dp0merged_requirements.txt || (
+        echo An error occurred while installing packages from merged_requirements.txt.
         exit /b 1
     )
 
@@ -197,7 +197,7 @@ IF %ERRORLEVEL% NEQ 0 (
     REM Conda is already installed, create a new environment and install packages
     REM Replace <ENV_NAME> with the desired environment name (e.g., med_conda_env)
     REM Replace <PYTHON_VERSION> with the desired Python version (e.g., 3.9)
-    REM Replace <REQUIREMENTS_FILE> with the path to the requirements.txt file
+    REM Replace <REQUIREMENTS_FILE> with the path to the merged_requirements.txt file
     REM Activate the base environment
     echo Activating the base environment...
     call conda activate base || (
@@ -233,10 +233,10 @@ IF %ERRORLEVEL% NEQ 0 (
     )
 
 
-    REM Install packages from requirements.txt
-    echo Installing packages from requirements.txt...
-    pip install -r %~dp0requirements.txt || (
-        echo An error occurred while installing packages from requirements.txt.
+    REM Install packages from merged_requirements.txt
+    echo Installing packages from merged_requirements.txt...
+    pip install -r %~dp0merged_requirements.txt || (
+        echo An error occurred while installing packages from merged_requirements.txt.
         exit /b 1
     )
     REM Deactivate the new environment

@@ -40,7 +40,7 @@ else
     # Conda is already installed, create a new environment and install packages
     # Replace <ENV_NAME> with the desired environment name (e.g., med_conda_env)
     # Replace <PYTHON_VERSION> with the desired Python version (e.g., 3.9)
-    # Replace <requirements_FILE> with the path to the requirements.txt file
+    # Replace <requirements_FILE> with the path to the merged_requirements.txt file
 
     # Activate the base environment
     echo "Activating the base environment..."
@@ -74,10 +74,10 @@ conda activate med_conda_env || {
     exit 1
 }
 
-# Install packages from requirements.txt
-echo "Installing packages from requirements.txt..."
-pip install -r "$(dirname "$0")/requirements.txt" || {
-    echo "An error occurred while installing packages from requirements.txt."
+# Install packages from merged_requirements.txt
+echo "Installing packages from merged_requirements.txt..."
+pip install -r "$(dirname "$0")/merged_requirements.txt" || {
+    echo "An error occurred while installing packages from merged_requirements.txt."
     exit 1
 }
 
