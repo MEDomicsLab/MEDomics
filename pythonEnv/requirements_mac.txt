@@ -47,7 +47,7 @@ distlib==0.3.6
 docker==6.0.1
 docutils==0.17.1
 dtale==3.7.0
-dtreeviz==1.4.1
+dtreeviz==2.3.2
 EasyProcess==1.1
 entrypoint2==1.1
 entrypoints==0.4
