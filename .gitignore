@@ -150,7 +150,7 @@ pythonCode/submodules/MEDprofiles/*
 
 # Go executables
 go_server/main
-go_server/main.exe
+go_server/main.exe*
 # custom gitignore
 tmp
 test
@@ -168,4 +168,3 @@ package-lock.json
 pythonCode/local_dir/*
 
 !*.gitkeep
-go_server/main.exe~
