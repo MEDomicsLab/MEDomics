@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -163,26 +164,25 @@ func StartPythonScripts(jsonParam string, filename string, id string) (string, e
 	}
 	log.Println("Conda env: " + condaEnv)
 
+	cmd := exec.Command(condaEnv, "-u", script, "--json-param", jsonParam, "--id", id)
 	Scripts[id] = ScriptInfo{
-		Cmd:      exec.Command(condaEnv, "-u", script, "--json-param", jsonParam, "--id", id),
+		Cmd:      cmd,
 		Progress: "",
 	}
-	stdout, err := Scripts[id].Cmd.StdoutPipe()
 	Mu.Unlock()
+
+	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		log.Println("Error getting stdout pipe: " + err.Error())
+		return "", err
 	}
-	Mu.Lock()
-	stderr, err := Scripts[id].Cmd.StderrPipe()
-	Mu.Unlock()
+	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		log.Println("Error getting stderr pipe: " + err.Error())
+		return "", err
 	}
-	Mu.Lock()
-	err = Scripts[id].Cmd.Start()
-	Mu.Unlock()
-	if err != nil {
-		log.Println("Error starting command " + Scripts[id].Cmd.String())
+	if err = cmd.Start(); err != nil {
+		log.Println("Error starting command " + cmd.String())
 		return "", err
 	}
 
@@ -204,7 +204,7 @@ func StartPythonScripts(jsonParam string, filename string, id string) (string, e
 	}()
 	wg.Wait()
 
-	waitErr := Scripts[id].Cmd.Wait()
+	waitErr := cmd.Wait()
 
 	// Happy path – the Python layer called send_response() successfully.
 	if response != "" {
@@ -253,7 +253,12 @@ func copyOutput(r io.Reader, response *string) {
 		if strings.Contains(lineText, "response-ready*_*") {
 			path := strings.Split(lineText, "*_*")[1]
 			path = path[:len(path)-1]
-			*response = ReadFile(path)
+			content, err := ReadFile(path)
+			if err != nil {
+				log.Println(err)
+				continue
+			}
+			*response = content
 			if err := os.Remove(path); err != nil {
 				log.Println(err)
 			}
@@ -293,7 +298,12 @@ func copyOutputErr(r io.Reader, response *string, stderrBuf *strings.Builder, mu
 		if strings.Contains(lineText, "response-ready*_*") {
 			path := strings.Split(lineText, "*_*")[1]
 			path = path[:len(path)-1]
-			*response = ReadFile(path)
+			content, err := ReadFile(path)
+			if err != nil {
+				log.Println(err)
+				continue
+			}
+			*response = content
 			if err := os.Remove(path); err != nil {
 				log.Println(err)
 			}
@@ -314,15 +324,15 @@ func copyOutputErr(r io.Reader, response *string, stderrBuf *strings.Builder, mu
 }
 
 // ReadFile reads a file and returns its content as a string
-func ReadFile(filename string) string {
+func ReadFile(filename string) (string, error) {
 	cleanPath := strings.Trim(filename, "\" \t\n\r")
 	absPath, _ := filepath.Abs(cleanPath)
 	log.Println("Reading file: " + absPath)
 	data, err := os.ReadFile(absPath)
 	if err != nil {
-		log.Panicf("failed reading data from file: %s", err)
+		return "", fmt.Errorf("failed reading data from file: %w", err)
 	}
-	return string(data)
+	return string(data), nil
 }
 
 // GetDotEnvVariable gets the variable from the .env.local file or from env variables set by client side

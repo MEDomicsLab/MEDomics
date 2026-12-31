@@ -22,6 +22,7 @@ const HomePage = () => {
   const [hasBeenSet, setHasBeenSet] = useState(workspace.hasBeenSet)
   const [appVersion, setAppVersion] = useState("")
   const [sampleGenerated, setSampleGenerated] = useState(false)
+  const [generatingSample, setGeneratingSample] = useState(false)
   const { port } = useContext(ServerConnectionContext)
   const [requirementsMet, setRequirementsMet] = useState(true)
 
@@ -30,6 +31,8 @@ const HomePage = () => {
   }
 
   const generateSampleData = async () => {
+    if (generatingSample) return
+    setGeneratingSample(true)
     // Create a new MEDDataObject with the sample data
     const sampleID = randomUUID()
     const object = new MEDDataObject({
@@ -52,27 +55,34 @@ const HomePage = () => {
       "/input/generate_sample_data/",
       jsonToSend,
       async (jsonResponse) => {
-        console.log("jsonResponse", jsonResponse)
-        if (jsonResponse.error) {
-          console.log("Sample data error")
-          if (jsonResponse.error.message) {
-            console.error(jsonResponse.error.message)
-            toast.error(jsonResponse.error.message)
+        try {
+          console.log("jsonResponse", jsonResponse)
+          if (jsonResponse.error) {
+            console.log("Sample data error")
+            if (jsonResponse.error.message) {
+              console.error(jsonResponse.error.message)
+              toast.error(jsonResponse.error.message)
+            } else {
+              console.error(jsonResponse.error)
+              toast.error(jsonResponse.error)
+            }
           } else {
-            console.error(jsonResponse.error)
-            toast.error(jsonResponse.error)
+            await insertMEDDataObjectIfNotExists(object)
+            MEDDataObject.updateWorkspaceDataObject()
+            setSampleGenerated(true)
+            toast.success("Sample data generated successfully.")
           }
-        } else {
-          // Insert the MEDDataObject in the mongoDB database
-          await insertMEDDataObjectIfNotExists(object)
-          MEDDataObject.updateWorkspaceDataObject()
-          setSampleGenerated(true)
-          toast.success("Sample data generated successfully.")
+        } catch (error) {
+          console.error(error)
+          toast.error("Error saving sample data " + error)
+        } finally {
+          setGeneratingSample(false)
         }
       },
       (error) => {
         console.log(error)
         toast.error("Error generating sample data " + error)
+        setGeneratingSample(false)
       }
     )
   }
@@ -187,7 +197,9 @@ const HomePage = () => {
               <h5>Workspace is set to {workspace.workingDirectory.path}</h5>
               {!sampleGenerated && (
                 <div>
-                  <Button style={{ marginTop: "0.5rem" }} onClick={generateSampleData}>Import sample data</Button>
+                  <Button style={{ marginTop: "0.5rem" }} onClick={generateSampleData} disabled={generatingSample}>
+                    {generatingSample ? "Importing..." : "Import sample data"}
+                  </Button>
                   <FaRegQuestionCircle title="Creates a SampleData.csv file in your workspace filled with a default PyCaret dataset (currently 'Diabetes')" style={{fontSize: "30px", color: "#444", marginTop: "0.5rem", marginLeft: "0.5rem"}} />
                 </div>
               )}
