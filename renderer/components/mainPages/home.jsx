@@ -55,24 +55,29 @@ const HomePage = () => {
       "/input/generate_sample_data/",
       jsonToSend,
       async (jsonResponse) => {
-        console.log("jsonResponse", jsonResponse)
-        if (jsonResponse.error) {
-          console.log("Sample data error")
-          if (jsonResponse.error.message) {
-            console.error(jsonResponse.error.message)
-            toast.error(jsonResponse.error.message)
+        try {
+          console.log("jsonResponse", jsonResponse)
+          if (jsonResponse.error) {
+            console.log("Sample data error")
+            if (jsonResponse.error.message) {
+              console.error(jsonResponse.error.message)
+              toast.error(jsonResponse.error.message)
+            } else {
+              console.error(jsonResponse.error)
+              toast.error(jsonResponse.error)
+            }
           } else {
-            console.error(jsonResponse.error)
-            toast.error(jsonResponse.error)
+            await insertMEDDataObjectIfNotExists(object)
+            MEDDataObject.updateWorkspaceDataObject()
+            setSampleGenerated(true)
+            toast.success("Sample data generated successfully.")
           }
-        } else {
-          // Insert the MEDDataObject in the mongoDB database
-          await insertMEDDataObjectIfNotExists(object)
-          MEDDataObject.updateWorkspaceDataObject()
-          setSampleGenerated(true)
-          toast.success("Sample data generated successfully.")
+        } catch (error) {
+          console.error(error)
+          toast.error("Error saving sample data " + error)
+        } finally {
+          setGeneratingSample(false)
         }
-        setGeneratingSample(false)
       },
       (error) => {
         console.log(error)
